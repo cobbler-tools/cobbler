@@ -33,3 +33,7 @@ pnpm dev                                              # http://localhost:3010
 A pnpm monorepo: each tool is an app in `apps/`, and shared code moves into `packages/` the first time a second tool needs it.
 
 Most code is written by AI agents working inside the guardrails described in [GUARDRAILS.md](GUARDRAILS.md): written rules, enforced permissions and checks. Every change is reviewed by a person before it's committed.
+
+## License
+
+All rights reserved. The source is public to read, not licensed for reuse. See LICENSE.
