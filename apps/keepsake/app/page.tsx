@@ -1,4 +1,6 @@
-// Landing page. The upload flow is the next feature (see the README plan).
+// Landing page. The page picker is client-side only; sending the page to the server comes next.
+import { PagePicker } from "./page-picker";
+
 export default function Home() {
   return (
     <main>
@@ -13,9 +15,7 @@ export default function Home() {
         <li>Pick a layout and download it for the web or for print.</li>
       </ol>
 
-      <button type="button" className="cta" disabled>
-        Upload a page (coming soon)
-      </button>
+      <PagePicker />
     </main>
   );
 }
