@@ -1,0 +1,21 @@
+node_modules/
+.next/
+out/
+dist/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+
+# secrets
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# private originals (never commit real family recipes)
+private/
+
+# claude personal overrides
+.claude/settings.local.json
+
+.DS_Store
