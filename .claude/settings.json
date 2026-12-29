@@ -22,17 +22,22 @@
       "Edit(**/.env)",
       "Edit(**/.env*.local)",
       "Edit(**/.claude/**)",
+      "Edit(**/CLAUDE.md)",
       "Read(**/private/**)",
       "Bash(cat *.env*)",
       "Bash(git push)",
       "Bash(git push *)",
       "Bash(git commit *)",
+      "Bash(git commit)",
       "Bash(git reset --hard *)",
       "Bash(git rebase *)",
       "Bash(git clean *)",
       "Bash(rm -rf *)",
+      "Bash(rm -fr *)",
       "Bash(curl *)",
-      "Bash(wget *)"
+      "Bash(wget *)",
+      "Bash(pnpm --filter keepsake typecheck)",
+      "Bash(pnpm --filter keepsake build)"
     ]
   },
   "hooks": {
