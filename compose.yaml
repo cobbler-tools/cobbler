@@ -1,0 +1,16 @@
+# Local Postgres for Keepsake. Development only: these credentials are not secrets.
+# Host port 5433 so it can run beside CourseCobbler's database on 5432.
+services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: keepsake
+      POSTGRES_PASSWORD: keepsake
+      POSTGRES_DB: keepsake
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql
+
+volumes:
+  pgdata:
