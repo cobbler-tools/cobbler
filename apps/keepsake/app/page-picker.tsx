@@ -5,14 +5,18 @@
 // 2. On change, re-check the type and size ourselves: `accept` is only a hint.
 // 3. Make an object URL for the chosen file and revoke it when it is replaced or removed.
 // 4. Show the preview with the file name and size.
-// 5. Signed-in visitors get "Transcribe", which posts the page to /api/transcribe and shows the
-//    returned JSON under the preview. Everyone else gets the email gate in its place.
+// 5. Signed-in visitors get "Transcribe", which posts the page to /api/transcribe and then
+//    opens the review screen. Everyone else gets the email gate in its place.
+// 6b. While a transcription runs or a review is open, warn before the tab is refreshed or closed.
 // 6. "Remove" cancels any request, clears everything and returns focus to the input.
 // 7. Announce errors (role="alert") and progress (aria-live).
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { readError } from "../lib/read-error";
+import { toReviewValues, type ReviewValues } from "../lib/review";
+import type { FieldSpec } from "../lib/templates/types";
 import { EmailGate } from "./email-gate";
+import { ReviewScreen } from "./review-screen";
 import {
   ACCEPTED_PAGE_EXTENSIONS,
   ACCEPTED_PAGE_TYPES,
@@ -42,10 +46,11 @@ function freePagesText(left: number): string {
 
 type PagePickerProps = {
   templateId: string;
+  fields: FieldSpec[]; // the template's field description, for the review screen
   signedInAs: string | null; // the visitor's verified email, if they are signed in
 };
 
-export function PagePicker({ templateId, signedInAs }: PagePickerProps) {
+export function PagePicker({ templateId, fields, signedInAs }: PagePickerProps) {
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
   const requestRef = useRef<AbortController | null>(null);
@@ -55,8 +60,33 @@ export function PagePicker({ templateId, signedInAs }: PagePickerProps) {
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState("");
   const [transcribing, setTranscribing] = useState(false);
-  const [result, setResult] = useState<string | null>(null);
+  // The transcribed fields as the visitor edits them. Kept here, not in the review
+  // screen, so the next pipeline step (layout) can read them.
+  const [review, setReview] = useState<ReviewValues | null>(null);
+  const [edited, setEdited] = useState(false);
   const [freeLeft, setFreeLeft] = useState<number | null>(null);
+  const focusInputNext = useRef(false);
+
+  // Nothing is saved yet, so warn before a refresh or tab close would lose
+  // a running transcription or a review that is on screen.
+  const hasUnsavedWork = transcribing || review !== null;
+  useEffect(() => {
+    if (!hasUnsavedWork) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = ""; // older browsers need this to show the warning
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [hasUnsavedWork]);
+
+  // The file input is hidden during review; focus it once it is back.
+  useEffect(() => {
+    if (review === null && focusInputNext.current) {
+      focusInputNext.current = false;
+      inputRef.current?.focus();
+    }
+  }, [review]);
 
   useEffect(() => {
     if (!file) return;
@@ -80,8 +110,15 @@ export function PagePicker({ templateId, signedInAs }: PagePickerProps) {
     requestRef.current?.abort();
     requestRef.current = null;
     setTranscribing(false);
-    setResult(null);
+    setReview(null);
+    setEdited(false);
     setFreeLeft(null);
+  }
+
+  // Edits live only in this tab, so ask before throwing them away.
+  function okToDiscard(): boolean {
+    if (!review || !edited) return true;
+    return window.confirm("Your changes to this transcription aren't saved and will be lost. Continue?");
   }
 
   function reject(message: string) {
@@ -112,6 +149,8 @@ export function PagePicker({ templateId, signedInAs }: PagePickerProps) {
   }
 
   function handleRemove() {
+    if (!okToDiscard()) return;
+    focusInputNext.current = review !== null; // hidden during review: focus it after it reappears
     resetTranscription();
     setFile(null);
     setPreviewFailed(false);
@@ -128,7 +167,6 @@ export function PagePicker({ templateId, signedInAs }: PagePickerProps) {
     requestRef.current = controller;
     setTranscribing(true);
     setError(null);
-    setResult(null);
     setStatus("Transcribing…");
 
     try {
@@ -148,9 +186,15 @@ export function PagePicker({ templateId, signedInAs }: PagePickerProps) {
         typeof data === "object" && data !== null && "freePagesLeft" in data && typeof data.freePagesLeft === "number"
           ? data.freePagesLeft
           : null;
-      setResult(JSON.stringify(data, null, 2));
+      const transcribed = typeof data === "object" && data !== null && "fields" in data ? data.fields : null;
+      setReview(toReviewValues(fields, transcribed));
+      setEdited(false);
       setFreeLeft(left);
-      setStatus(left === null ? "Transcription ready." : `Transcription ready. ${freePagesText(left)}`);
+      setStatus(
+        left === null
+          ? "Transcription ready to check."
+          : `Transcription ready to check. ${freePagesText(left)}`,
+      );
     } catch {
       if (controller.signal.aborted) return; // removed or replaced: nothing to report
       setError("The page couldn't be sent. Check your connection and try again.");
@@ -164,6 +208,7 @@ export function PagePicker({ templateId, signedInAs }: PagePickerProps) {
   }
 
   async function handleSignOut() {
+    if (!okToDiscard()) return;
     resetTranscription();
     setError(null);
     try {
@@ -188,18 +233,21 @@ export function PagePicker({ templateId, signedInAs }: PagePickerProps) {
         </p>
       )}
 
-      <label htmlFor="page-file">Choose a handwritten page</label>
-      <p id="page-file-hint" className="picker-hint">
-        A photo or scan: {PAGE_TYPES_LABEL}, up to {MAX_PAGE_LABEL}.
-      </p>
-      <input
-        ref={inputRef}
-        id="page-file"
-        type="file"
-        accept={ACCEPT}
-        aria-describedby="page-file-hint"
-        onChange={handleChange}
-      />
+      {/* Hidden while a transcription is being reviewed, so a new file can't silently replace it. */}
+      <div hidden={review !== null}>
+        <label htmlFor="page-file">Choose a handwritten page</label>
+        <p id="page-file-hint" className="picker-hint">
+          A photo or scan: {PAGE_TYPES_LABEL}, up to {MAX_PAGE_LABEL}.
+        </p>
+        <input
+          ref={inputRef}
+          id="page-file"
+          type="file"
+          accept={ACCEPT}
+          aria-describedby="page-file-hint"
+          onChange={handleChange}
+        />
+      </div>
 
       {error && (
         <p className="picker-error" role="alert">
@@ -211,7 +259,7 @@ export function PagePicker({ templateId, signedInAs }: PagePickerProps) {
         {status}
       </p>
 
-      {file && (
+      {file && !review && (
         <figure className="preview">
           {previewFailed ? (
             <p className="preview-fallback">This browser can&apos;t preview this image, but your page is selected.</p>
@@ -238,14 +286,21 @@ export function PagePicker({ templateId, signedInAs }: PagePickerProps) {
       )}
 
       {/* Free transcription needs a verified email. The chosen page stays selected while signing in. */}
-      {file && !signedInAs && <EmailGate onSignedIn={() => router.refresh()} />}
+      {file && !review && !signedInAs && <EmailGate onSignedIn={() => router.refresh()} />}
 
-      {result && (
-        <section className="result" aria-labelledby="result-heading">
-          <h3 id="result-heading">Transcription (raw)</h3>
-          {freeLeft !== null && <p className="picker-hint">{freePagesText(freeLeft)}</p>}
-          <pre tabIndex={0}>{result}</pre>
-        </section>
+      {file && review && (
+        <ReviewScreen
+          fields={fields}
+          values={review}
+          onChange={(values) => {
+            setReview(values);
+            setEdited(true);
+          }}
+          imageUrl={previewFailed ? null : previewUrl}
+          imageName={file.name}
+          note={freeLeft === null ? undefined : freePagesText(freeLeft)}
+          onChooseAnother={handleRemove}
+        />
       )}
     </section>
   );

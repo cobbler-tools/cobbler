@@ -53,5 +53,12 @@ export const recipeTemplate: Template<RecipeFields> = {
     additionalProperties: false,
   },
   parse: parseRecipe,
+  fields: [
+    { key: "title", label: "Title", kind: "text" },
+    { key: "servings", label: "Servings", kind: "text", optional: true },
+    { key: "ingredients", label: "Ingredients", kind: "list", itemLabel: "Ingredient" },
+    { key: "steps", label: "Steps", kind: "list", itemLabel: "Step", multiline: true },
+    { key: "notes", label: "Notes", kind: "longText", optional: true },
+  ],
   empty: { title: "", ingredients: [], steps: [] },
 };

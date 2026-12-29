@@ -4,6 +4,7 @@
   --color-accent: #8a4b2a;
   --color-muted: #6a6a6a;
   --color-error: #a32020;
+  --color-flag: #fbe8b0;
   --font-body: Georgia, "Times New Roman", serif;
   --font-ui: system-ui, -apple-system, "Segoe UI", sans-serif;
   --space-1: 0.5rem;
@@ -122,19 +123,103 @@ h1 { font-size: 2.25rem; margin: 0 0 var(--space-1); }
 .gate input.gate-code { flex: 0 1 9rem; letter-spacing: 0.25em; }
 .gate input:focus-visible { outline: 3px solid var(--color-ink); outline-offset: 2px; }
 
-.result { margin-top: var(--space-3); }
-.result h3 { margin: 0 0 var(--space-1); }
-.result pre {
-  margin: 0;
-  padding: var(--space-2);
-  max-height: 32rem;
+/* Review: original page beside the editable transcription */
+main:has(.review) { max-width: 84rem; } /* room for two columns, only while reviewing */
+
+.review { margin-top: var(--space-2); }
+.review h3 { margin: 0 0 var(--space-1); font-family: var(--font-body); }
+.review-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-3);
+  align-items: start;
+  margin-top: var(--space-2);
+}
+.review-page { position: sticky; top: var(--space-2); } /* the page stays in view while the fields scroll */
+
+@media (max-width: 60rem) {
+  .review-columns { grid-template-columns: minmax(0, 1fr); }
+  .review-page { position: static; }
+}
+
+/* Zoomable page */
+.zoom-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); margin-bottom: var(--space-1); }
+.zoom-controls output { color: var(--color-muted); }
+.zoom-region {
+  max-height: 75vh;
   overflow: auto;
   border: 1px solid var(--color-muted);
   border-radius: var(--radius);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
 }
-.result pre:focus-visible { outline: 3px solid var(--color-ink); outline-offset: 2px; }
+.zoom-region img { display: block; max-width: none; height: auto; }
+.zoom-region:focus-visible { outline: 3px solid var(--color-ink); outline-offset: 2px; }
+
+/* Small buttons: zoom controls and list line actions */
+.zoom-controls button,
+.review-line-actions button {
+  padding: calc(var(--space-1) / 2) var(--space-1);
+  border: 1px solid var(--color-accent);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--color-accent);
+  font: 600 0.9rem var(--font-ui);
+  cursor: pointer;
+}
+.zoom-controls button:focus-visible,
+.review-line-actions button:focus-visible { outline: 3px solid var(--color-ink); outline-offset: 2px; }
+.zoom-controls button[aria-disabled="true"],
+.review-line-actions button[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; }
+
+/* Fields */
+.review-fields > * + * { margin-top: var(--space-2); }
+.review-fields fieldset {
+  margin-inline: 0;
+  padding: var(--space-2);
+  border: 1px solid var(--color-muted);
+  border-radius: var(--radius);
+}
+.review-fields legend { padding: 0 var(--space-1); font-weight: 600; }
+
+.review-input input,
+.review-input textarea {
+  display: block;
+  width: 100%;
+  padding: var(--space-1);
+  border: 1px solid var(--color-muted);
+  border-radius: var(--radius);
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font: inherit;
+}
+.review-input textarea { resize: vertical; }
+.review-input input:focus-visible,
+.review-input textarea:focus-visible { outline: 3px solid var(--color-ink); outline-offset: 2px; }
+
+/* [illegible]: marked by a tag in words as well as by colour */
+.review-input [data-illegible="true"] { border: 2px solid var(--color-accent); background: var(--color-flag); }
+.review-flag {
+  display: inline-block;
+  margin-top: calc(var(--space-1) / 2);
+  padding: 0 var(--space-1);
+  border-radius: var(--radius);
+  background: var(--color-flag);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+.review-summary { margin-bottom: 0; color: var(--color-muted); }
+.review-summary-flagged {
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius);
+  background: var(--color-flag);
+  color: var(--color-ink);
+}
+
+/* Lists */
+.review-list ol { margin: 0 0 var(--space-2); padding-left: 1.75rem; }
+.review-list li { margin-bottom: var(--space-2); }
+.review-list li::marker { color: var(--color-muted); }
+.review-line-actions { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-top: calc(var(--space-1) / 2); }
+.review-list > .cta { margin-top: 0; }
 
 .visually-hidden {
   position: absolute;

@@ -1,0 +1,54 @@
+// Review step: the transcribed fields as the visitor edits them in the browser.
+// Template-agnostic and browser-safe: everything is driven by the template's FieldSpec list.
+import type { FieldSpec } from "./templates/types";
+
+// One line of a list field. The id stays with the line while lines are reordered.
+export type ReviewLine = { id: string; text: string };
+export type ReviewValue = string | ReviewLine[];
+export type ReviewValues = Record<string, ReviewValue>;
+
+let lineCount = 0;
+export function newLine(text = ""): ReviewLine {
+  lineCount += 1;
+  return { id: `line-${lineCount}`, text };
+}
+
+// Build the editable values from the server's answer. The answer is untrusted
+// here too: anything missing or of the wrong type becomes empty.
+export function toReviewValues(specs: FieldSpec[], fields: unknown): ReviewValues {
+  const source: Record<string, unknown> =
+    typeof fields === "object" && fields !== null ? (fields as Record<string, unknown>) : {};
+  const values: ReviewValues = {};
+
+  for (const spec of specs) {
+    const raw = source[spec.key];
+    if (spec.kind === "list") {
+      values[spec.key] = Array.isArray(raw)
+        ? raw.filter((item): item is string => typeof item === "string").map((text) => newLine(text))
+        : [];
+    } else {
+      values[spec.key] = typeof raw === "string" ? raw : "";
+    }
+  }
+  return values;
+}
+
+// The marker the transcription uses for handwriting it could not read.
+export const ILLEGIBLE = /\[illegible\]/i;
+
+export function hasIllegible(text: string): boolean {
+  return ILLEGIBLE.test(text);
+}
+
+// How many inputs (single fields and list lines) still contain the marker.
+export function countIllegible(values: ReviewValues): number {
+  let count = 0;
+  for (const value of Object.values(values)) {
+    if (typeof value === "string") {
+      if (hasIllegible(value)) count += 1;
+    } else {
+      count += value.filter((line) => hasIllegible(line.text)).length;
+    }
+  }
+  return count;
+}

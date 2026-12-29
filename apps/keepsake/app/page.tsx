@@ -23,7 +23,7 @@ export default async function Home() {
       </ol>
 
       {/* Only one template exists so far; choosing between them comes later. */}
-      <PagePicker templateId={templates[0].id} signedInAs={signedInAs} />
+      <PagePicker templateId={templates[0].id} fields={templates[0].fields} signedInAs={signedInAs} />
     </main>
   );
 }
