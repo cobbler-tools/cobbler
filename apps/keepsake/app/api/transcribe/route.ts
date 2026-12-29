@@ -1,9 +1,9 @@
 // Transcribe step of the core pipeline. Template-agnostic: the template supplies
 // the prompt, the JSON schema and the shape check.
-// 1. Refuse early if the server has no model key.
+// 1. Refuse early if the server has no model key or the visitor is not signed in.
 // 2. Read the form: the page image and the template id.
 // 3. Check the image's size and real type (by its first bytes, not the browser's claim).
-// 4. Free-use cap: reserve one of the visitor's free pages, or refuse.
+// 4. Free-use cap: reserve one of the email's free pages (and the network's), or refuse.
 // 5. Send image + template prompt to the vision model, asking for schema-shaped JSON.
 // 6. Use the answer only if the model finished normally and the shape check passes.
 // 7. Return the fields, or give the reserved page back if anything failed.
@@ -16,6 +16,8 @@ import type { AutoParseableBetaOutputFormat } from "@anthropic-ai/sdk/lib/beta-p
 import type { ObjectSchema } from "../../../lib/templates/types";
 import { refundPage, reservePage, visitorId } from "../../../lib/free-pages";
 import { FREE_PAGES_PER_VISITOR_PER_DAY } from "../../../lib/limits";
+import { fail } from "../../../lib/respond";
+import { getSession } from "../../../lib/session";
 
 // The SDK helper infers a TypeScript type from a literal schema. Ours comes from
 // whichever template was asked for, so the answer is typed `unknown` and the
@@ -36,10 +38,6 @@ const TRANSCRIBE_MODEL: string = "claude-sonnet-5-6";
 // Server-side refusal fallback is a beta that only some models support; Haiku is not one of them.
 const SUPPORTS_REFUSAL_FALLBACK = ["claude-opus-5-6", "claude-sonnet-5-6"].includes(TRANSCRIBE_MODEL);
 
-function fail(status: number, error: string) {
-  return Response.json({ error }, { status });
-}
-
 // Identify the image by its signature bytes; null if it is not one we accept.
 function sniffPageType(bytes: Uint8Array): PageType | null {
   const startsWith = (signature: number[], offset = 0) =>
@@ -56,6 +54,10 @@ export async function POST(request: Request) {
   if (!process.env.ANTHROPIC_API_KEY) {
     return fail(503, "Transcription isn't configured on this server yet.");
   }
+
+  // Free transcription is for signed-in visitors: the cap counts per verified email.
+  const session = await getSession();
+  if (!session) return fail(401, "Sign in with your email to transcribe.");
 
   // Refuse oversized bodies before buffering them (the form adds a little overhead).
   const declaredLength = Number(request.headers.get("content-length") ?? 0);
@@ -89,11 +91,14 @@ export async function POST(request: Request) {
   // FREE-USE CAP. Everything past this point costs money, so a page is
   // reserved first and given back in `finally` unless the transcription succeeds.
   // ───────────────────────────────────────────────────────────────────────
-  const visitor = visitorId(request);
-  const reservation = await reservePage(visitor);
+  const ipHash = visitorId(request);
+  const reservation = await reservePage(session.emailId, ipHash);
   if (!reservation.ok) {
     if (reservation.reason === "visitor") {
       return fail(429, `You've used today's ${FREE_PAGES_PER_VISITOR_PER_DAY} free pages. Come back tomorrow.`);
+    }
+    if (reservation.reason === "network") {
+      return fail(429, "Too many pages from this network today. Please come back tomorrow.");
     }
     if (reservation.reason === "global") {
       return fail(429, "Free transcription is paused for today. Please come back tomorrow.");
@@ -163,6 +168,6 @@ export async function POST(request: Request) {
     return fail(502, "The page couldn't be transcribed. Please try again.");
   } finally {
     // A failed transcription doesn't use up a free page.
-    if (!succeeded) await refundPage(visitor);
+    if (!succeeded) await refundPage(session.emailId, ipHash);
   }
 }

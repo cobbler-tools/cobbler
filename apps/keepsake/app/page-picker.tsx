@@ -5,10 +5,14 @@
 // 2. On change, re-check the type and size ourselves: `accept` is only a hint.
 // 3. Make an object URL for the chosen file and revoke it when it is replaced or removed.
 // 4. Show the preview with the file name and size.
-// 5. "Transcribe" posts the page to /api/transcribe and shows the returned JSON under the preview.
+// 5. Signed-in visitors get "Transcribe", which posts the page to /api/transcribe and shows the
+//    returned JSON under the preview. Everyone else gets the email gate in its place.
 // 6. "Remove" cancels any request, clears everything and returns focus to the input.
 // 7. Announce errors (role="alert") and progress (aria-live).
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { readError } from "../lib/read-error";
+import { EmailGate } from "./email-gate";
 import {
   ACCEPTED_PAGE_EXTENSIONS,
   ACCEPTED_PAGE_TYPES,
@@ -36,20 +40,13 @@ function freePagesText(left: number): string {
   return `${left} free ${left === 1 ? "page" : "pages"} left today.`;
 }
 
-// The server's error text, if the response carries one in the expected shape.
-async function readError(response: Response): Promise<string> {
-  try {
-    const body: unknown = await response.json();
-    if (typeof body === "object" && body !== null && "error" in body && typeof body.error === "string") {
-      return body.error;
-    }
-  } catch {
-    // not JSON: fall through to the generic message
-  }
-  return "The page couldn't be transcribed. Please try again.";
-}
+type PagePickerProps = {
+  templateId: string;
+  signedInAs: string | null; // the visitor's verified email, if they are signed in
+};
 
-export function PagePicker({ templateId }: { templateId: string }) {
+export function PagePicker({ templateId, signedInAs }: PagePickerProps) {
+  const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
   const requestRef = useRef<AbortController | null>(null);
   const [file, setFile] = useState<File | null>(null);
@@ -141,8 +138,9 @@ export function PagePicker({ templateId }: { templateId: string }) {
       const response = await fetch("/api/transcribe", { method: "POST", body, signal: controller.signal });
 
       if (!response.ok) {
-        setError(await readError(response));
+        setError(await readError(response, "The page couldn't be transcribed. Please try again."));
         setStatus("");
+        if (response.status === 401) router.refresh(); // the sign-in has ended: bring the gate back
         return;
       }
       const data: unknown = await response.json();
@@ -165,9 +163,30 @@ export function PagePicker({ templateId }: { templateId: string }) {
     }
   }
 
+  async function handleSignOut() {
+    resetTranscription();
+    setError(null);
+    try {
+      await fetch("/api/auth/sign-out", { method: "POST" });
+      setStatus("Signed out.");
+    } catch {
+      setError("Signing out didn't work. Check your connection and try again.");
+    }
+    router.refresh(); // re-read the session on the server
+  }
+
   return (
     <section className="picker" aria-labelledby="picker-heading">
       <h2 id="picker-heading">Upload a page</h2>
+
+      {signedInAs && (
+        <p className="picker-account">
+          Signed in as {signedInAs}.{" "}
+          <button type="button" className="link-button" onClick={handleSignOut}>
+            Sign out
+          </button>
+        </p>
+      )}
 
       <label htmlFor="page-file">Choose a handwritten page</label>
       <p id="page-file-hint" className="picker-hint">
@@ -206,15 +225,20 @@ export function PagePicker({ templateId }: { templateId: string }) {
             {file.name} · {readableSize(file.size)}
           </figcaption>
           <div className="picker-actions">
-            <button type="button" className="cta" onClick={handleTranscribe} aria-disabled={transcribing}>
-              {transcribing ? "Transcribing…" : "Transcribe"}
-            </button>
+            {signedInAs && (
+              <button type="button" className="cta" onClick={handleTranscribe} aria-disabled={transcribing}>
+                {transcribing ? "Transcribing…" : "Transcribe"}
+              </button>
+            )}
             <button type="button" className="cta cta-quiet" onClick={handleRemove}>
               Remove and choose another
             </button>
           </div>
         </figure>
       )}
+
+      {/* Free transcription needs a verified email. The chosen page stays selected while signing in. */}
+      {file && !signedInAs && <EmailGate onSignedIn={() => router.refresh()} />}
 
       {result && (
         <section className="result" aria-labelledby="result-heading">
