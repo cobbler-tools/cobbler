@@ -1,4 +1,5 @@
-// Landing page. The page picker is client-side only; sending the page to the server comes next.
+// Landing page: pick a page, preview it, and transcribe it with the chosen template.
+import { templates } from "../lib/templates";
 import { PagePicker } from "./page-picker";
 
 export default function Home() {
@@ -15,7 +16,8 @@ export default function Home() {
         <li>Pick a layout and download it for the web or for print.</li>
       </ol>
 
-      <PagePicker />
+      {/* Only one template exists so far; choosing between them comes later. */}
+      <PagePicker templateId={templates[0].id} />
     </main>
   );
 }

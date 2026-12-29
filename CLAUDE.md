@@ -47,3 +47,4 @@ Public repo. Built mostly by agents under the guardrails in this repo; Roger rev
 - Anything touching keys, auth, billing or free-tier caps
 - Moving code into `packages/`
 - Requirements are unclear
+- Choosing or changing an AI model, provider or tier (cost and data retention are my call)

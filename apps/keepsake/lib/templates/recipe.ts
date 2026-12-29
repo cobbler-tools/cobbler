@@ -9,6 +9,29 @@ export type RecipeFields = {
   notes?: string;
 };
 
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === "string");
+}
+
+// The model's answer is untrusted: accept it only if it has exactly this shape.
+function parseRecipe(value: unknown): RecipeFields | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { title, servings, ingredients, steps, notes } = value as Record<string, unknown>;
+
+  if (typeof title !== "string") return null;
+  if (!isStringArray(ingredients) || !isStringArray(steps)) return null;
+  if (servings !== undefined && typeof servings !== "string") return null;
+  if (notes !== undefined && typeof notes !== "string") return null;
+
+  return {
+    title,
+    ingredients,
+    steps,
+    ...(servings !== undefined && { servings }),
+    ...(notes !== undefined && { notes }),
+  };
+}
+
 export const recipeTemplate: Template<RecipeFields> = {
   id: "recipe",
   label: "Recipe",
@@ -17,5 +40,18 @@ export const recipeTemplate: Template<RecipeFields> = {
     "Transcribe this handwritten recipe exactly as written. Return JSON with: title, servings (if shown), " +
     "ingredients (one string per line), steps (one string per step), notes (anything else). " +
     "Do not correct or modernize the wording. Mark anything you cannot read as [illegible].",
+  schema: {
+    type: "object",
+    properties: {
+      title: { type: "string" },
+      servings: { type: "string", description: "Only if the page shows it." },
+      ingredients: { type: "array", items: { type: "string" }, description: "One string per line." },
+      steps: { type: "array", items: { type: "string" }, description: "One string per step." },
+      notes: { type: "string", description: "Anything else written on the page." },
+    },
+    required: ["title", "ingredients", "steps"],
+    additionalProperties: false,
+  },
+  parse: parseRecipe,
   empty: { title: "", ingredients: [], steps: [] },
 };

@@ -1,24 +1,29 @@
 "use client";
 
-// Upload step of the core pipeline, client-side only for now. Template-agnostic.
+// Upload and transcribe steps of the core pipeline, as seen in the browser. Template-agnostic.
 // 1. Show a real <label> + <input type="file"> limited to page image types.
-// 2. On change, re-check the type ourselves: `accept` is only a hint.
+// 2. On change, re-check the type and size ourselves: `accept` is only a hint.
 // 3. Make an object URL for the chosen file and revoke it when it is replaced or removed.
-// 4. Show the preview with the file name and size; fall back to a note if the
-//    browser cannot render the format (HEIC outside Safari).
-// 5. "Remove" clears everything and returns focus to the input.
-// 6. Announce errors (role="alert") and selection changes (aria-live).
+// 4. Show the preview with the file name and size.
+// 5. "Transcribe" posts the page to /api/transcribe and shows the returned JSON under the preview.
+// 6. "Remove" cancels any request, clears everything and returns focus to the input.
+// 7. Announce errors (role="alert") and progress (aria-live).
 import { useEffect, useRef, useState } from "react";
+import {
+  ACCEPTED_PAGE_EXTENSIONS,
+  ACCEPTED_PAGE_TYPES,
+  MAX_PAGE_BYTES,
+  MAX_PAGE_LABEL,
+  PAGE_TYPES_LABEL,
+} from "../lib/pages";
 
-const ACCEPTED_TYPES = ["image/jpeg", "image/png", "image/heic", "image/heif", "image/webp"];
-const ACCEPTED_EXTENSIONS = [".jpg", ".jpeg", ".png", ".heic", ".heif", ".webp"];
-const ACCEPT = [...ACCEPTED_TYPES, ...ACCEPTED_EXTENSIONS].join(",");
+const ACCEPT = [...ACCEPTED_PAGE_TYPES, ...ACCEPTED_PAGE_EXTENSIONS].join(",");
 
-// HEIC files often report an empty MIME type, so fall back to the extension.
+// Some files report an empty MIME type, so fall back to the extension.
 function isAcceptedPage(file: File): boolean {
-  if (file.type) return ACCEPTED_TYPES.includes(file.type);
+  if (file.type) return (ACCEPTED_PAGE_TYPES as readonly string[]).includes(file.type);
   const name = file.name.toLowerCase();
-  return ACCEPTED_EXTENSIONS.some((extension) => name.endsWith(extension));
+  return ACCEPTED_PAGE_EXTENSIONS.some((extension) => name.endsWith(extension));
 }
 
 function readableSize(bytes: number): string {
@@ -26,13 +31,29 @@ function readableSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-export function PagePicker() {
+// The server's error text, if the response carries one in the expected shape.
+async function readError(response: Response): Promise<string> {
+  try {
+    const body: unknown = await response.json();
+    if (typeof body === "object" && body !== null && "error" in body && typeof body.error === "string") {
+      return body.error;
+    }
+  } catch {
+    // not JSON: fall through to the generic message
+  }
+  return "The page couldn't be transcribed. Please try again.";
+}
+
+export function PagePicker({ templateId }: { templateId: string }) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const requestRef = useRef<AbortController | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [previewFailed, setPreviewFailed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState("");
+  const [transcribing, setTranscribing] = useState(false);
+  const [result, setResult] = useState<string | null>(null);
 
   useEffect(() => {
     if (!file) return;
@@ -44,8 +65,27 @@ export function PagePicker() {
     };
   }, [file]);
 
+  // Cancel a request that is still running if the picker goes away.
+  useEffect(() => () => requestRef.current?.abort(), []);
+
   function clearInput() {
     if (inputRef.current) inputRef.current.value = "";
+  }
+
+  // Drop any running request and its result: they belong to the previous page.
+  function resetTranscription() {
+    requestRef.current?.abort();
+    requestRef.current = null;
+    setTranscribing(false);
+    setResult(null);
+  }
+
+  function reject(message: string) {
+    resetTranscription();
+    setFile(null);
+    setStatus("");
+    setError(message);
+    clearInput();
   }
 
   function handleChange(event: React.ChangeEvent<HTMLInputElement>) {
@@ -54,18 +94,21 @@ export function PagePicker() {
 
     setPreviewFailed(false);
     if (!isAcceptedPage(chosen)) {
-      setFile(null);
-      setStatus("");
-      setError(`"${chosen.name}" isn't a supported image. Choose a JPG, PNG, HEIC or WebP file.`);
-      clearInput();
+      reject(`"${chosen.name}" isn't a supported image. Choose a ${PAGE_TYPES_LABEL} file.`);
       return;
     }
+    if (chosen.size > MAX_PAGE_BYTES) {
+      reject(`"${chosen.name}" is too large (${readableSize(chosen.size)}). The limit is ${MAX_PAGE_LABEL}.`);
+      return;
+    }
+    resetTranscription();
     setError(null);
     setFile(chosen);
     setStatus(`Selected: ${chosen.name}`);
   }
 
   function handleRemove() {
+    resetTranscription();
     setFile(null);
     setPreviewFailed(false);
     setError(null);
@@ -74,13 +117,49 @@ export function PagePicker() {
     inputRef.current?.focus();
   }
 
+  async function handleTranscribe() {
+    if (!file || transcribing) return; // ignore repeat presses while a request runs
+
+    const controller = new AbortController();
+    requestRef.current = controller;
+    setTranscribing(true);
+    setError(null);
+    setResult(null);
+    setStatus("Transcribing…");
+
+    try {
+      const body = new FormData();
+      body.append("page", file);
+      body.append("template", templateId);
+      const response = await fetch("/api/transcribe", { method: "POST", body, signal: controller.signal });
+
+      if (!response.ok) {
+        setError(await readError(response));
+        setStatus("");
+        return;
+      }
+      const data: unknown = await response.json();
+      setResult(JSON.stringify(data, null, 2));
+      setStatus("Transcription ready.");
+    } catch {
+      if (controller.signal.aborted) return; // removed or replaced: nothing to report
+      setError("The page couldn't be sent. Check your connection and try again.");
+      setStatus("");
+    } finally {
+      if (requestRef.current === controller) {
+        requestRef.current = null;
+        setTranscribing(false);
+      }
+    }
+  }
+
   return (
     <section className="picker" aria-labelledby="picker-heading">
       <h2 id="picker-heading">Upload a page</h2>
 
       <label htmlFor="page-file">Choose a handwritten page</label>
       <p id="page-file-hint" className="picker-hint">
-        A photo or scan: JPG, PNG, HEIC or WebP. It stays on your device for now.
+        A photo or scan: {PAGE_TYPES_LABEL}, up to {MAX_PAGE_LABEL}.
       </p>
       <input
         ref={inputRef}
@@ -104,9 +183,7 @@ export function PagePicker() {
       {file && (
         <figure className="preview">
           {previewFailed ? (
-            <p className="preview-fallback">
-              This browser can&apos;t preview this file type, but your page is selected.
-            </p>
+            <p className="preview-fallback">This browser can&apos;t preview this image, but your page is selected.</p>
           ) : (
             previewUrl && (
               // A local object URL: next/image adds nothing here.
@@ -116,10 +193,22 @@ export function PagePicker() {
           <figcaption>
             {file.name} · {readableSize(file.size)}
           </figcaption>
-          <button type="button" className="cta" onClick={handleRemove}>
-            Remove and choose another
-          </button>
+          <div className="picker-actions">
+            <button type="button" className="cta" onClick={handleTranscribe} aria-disabled={transcribing}>
+              {transcribing ? "Transcribing…" : "Transcribe"}
+            </button>
+            <button type="button" className="cta cta-quiet" onClick={handleRemove}>
+              Remove and choose another
+            </button>
+          </div>
         </figure>
+      )}
+
+      {result && (
+        <section className="result" aria-labelledby="result-heading">
+          <h3 id="result-heading">Transcription (raw)</h3>
+          <pre tabIndex={0}>{result}</pre>
+        </section>
       )}
     </section>
   );

@@ -1,0 +1,141 @@
+// Transcribe step of the core pipeline. Template-agnostic: the template supplies
+// the prompt, the JSON schema and the shape check.
+// 1. (Free-use cap goes first, in a later change.)
+// 2. Refuse early if the server has no model key.
+// 3. Read the form: the page image and the template id.
+// 4. Check the image's size and real type (by its first bytes, not the browser's claim).
+// 5. Send image + template prompt to the vision model, asking for schema-shaped JSON.
+// 6. Use the answer only if the model finished normally and the shape check passes.
+// 7. Return the fields. The image is never stored: it lives in memory for this request only.
+import Anthropic from "@anthropic-ai/sdk";
+import { betaJSONSchemaOutputFormat } from "@anthropic-ai/sdk/helpers/beta/json-schema";
+import { MAX_PAGE_BYTES, MAX_PAGE_LABEL, PAGE_TYPES_LABEL, type PageType } from "../../../lib/pages";
+import { getTemplate } from "../../../lib/templates";
+import type { AutoParseableBetaOutputFormat } from "@anthropic-ai/sdk/lib/beta-parser";
+import type { ObjectSchema } from "../../../lib/templates/types";
+
+// The SDK helper infers a TypeScript type from a literal schema. Ours comes from
+// whichever template was asked for, so the answer is typed `unknown` and the
+// template's own `parse` does the checking.
+const toOutputFormat = betaJSONSchemaOutputFormat as unknown as (
+  schema: ObjectSchema,
+) => AutoParseableBetaOutputFormat<unknown>;
+
+export const runtime = "nodejs";
+export const maxDuration = 60;
+
+// One place to change the model. Opus 5.6 needs 30-day data retention on the API organisation.
+const TRANSCRIBE_MODEL = "claude-opus-5-6";
+
+function fail(status: number, error: string) {
+  return Response.json({ error }, { status });
+}
+
+// Identify the image by its signature bytes; null if it is not one we accept.
+function sniffPageType(bytes: Uint8Array): PageType | null {
+  const startsWith = (signature: number[], offset = 0) =>
+    signature.every((byte, index) => bytes[offset + index] === byte);
+
+  if (startsWith([0xff, 0xd8, 0xff])) return "image/jpeg";
+  if (startsWith([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return "image/png";
+  // "RIFF" ....(size).... "WEBP"
+  if (startsWith([0x52, 0x49, 0x46, 0x46]) && startsWith([0x57, 0x45, 0x42, 0x50], 8)) return "image/webp";
+  return null;
+}
+
+export async function POST(request: Request) {
+  // ───────────────────────────────────────────────────────────────────────
+  // FREE-USE CAP GOES HERE. Every request past this point can cost money.
+  // Until the cap exists, this route must not be deployed publicly.
+  // ───────────────────────────────────────────────────────────────────────
+
+  if (!process.env.ANTHROPIC_API_KEY) {
+    return fail(503, "Transcription isn't configured on this server yet.");
+  }
+
+  // Refuse oversized bodies before buffering them (the form adds a little overhead).
+  const declaredLength = Number(request.headers.get("content-length") ?? 0);
+  if (declaredLength > MAX_PAGE_BYTES + 64 * 1024) {
+    return fail(413, `That page is too large. The limit is ${MAX_PAGE_LABEL}.`);
+  }
+
+  let form: FormData;
+  try {
+    form = await request.formData();
+  } catch {
+    return fail(400, "The upload couldn't be read. Please try again.");
+  }
+
+  const page = form.get("page");
+  const templateId = form.get("template");
+  if (!(page instanceof File) || page.size === 0) return fail(400, "No page was sent.");
+
+  const template = typeof templateId === "string" ? getTemplate(templateId) : undefined;
+  if (!template) return fail(400, "Unknown document type.");
+
+  if (page.size > MAX_PAGE_BYTES) {
+    return fail(413, `That page is too large. The limit is ${MAX_PAGE_LABEL}.`);
+  }
+
+  const bytes = Buffer.from(await page.arrayBuffer());
+  const mediaType = sniffPageType(bytes);
+  if (!mediaType) return fail(415, `That file isn't a supported image. Use ${PAGE_TYPES_LABEL}.`);
+
+  try {
+    const client = new Anthropic(); // reads ANTHROPIC_API_KEY from the server environment
+    const message = await client.beta.messages.parse({
+      model: TRANSCRIBE_MODEL,
+      max_tokens: 16000,
+      // If the model declines for policy reasons, the API retries on a fallback model.
+      betas: ["server-side-fallback-2026-07-01"],
+      fallbacks: "default",
+      output_config: {
+        effort: "medium",
+        format: toOutputFormat(template.schema),
+      },
+      messages: [
+        {
+          role: "user",
+          content: [
+            { type: "image", source: { type: "base64", media_type: mediaType, data: bytes.toString("base64") } },
+            { type: "text", text: template.prompt },
+          ],
+        },
+      ],
+    });
+
+    if (message.stop_reason !== "end_turn") {
+      console.error(`transcribe: model stopped with ${message.stop_reason}`);
+      return fail(502, "The page couldn't be transcribed. Please try again.");
+    }
+
+    // The model's answer is untrusted until the template has checked its shape.
+    const fields = template.parse(message.parsed_output);
+    if (fields === null) {
+      console.error("transcribe: answer did not match the template's shape");
+      return fail(502, "The transcription came back in an unexpected shape. Please try again.");
+    }
+
+    return Response.json({ template: template.id, fields });
+  } catch (error) {
+    // Log status only: never the image, the transcription or the key.
+    if (error instanceof Anthropic.RateLimitError) {
+      console.error("transcribe: rate limited");
+      return fail(429, "The cobbler is busy right now. Please try again in a minute.");
+    }
+    if (error instanceof Anthropic.AuthenticationError) {
+      console.error("transcribe: model key was rejected");
+      return fail(500, "Transcription isn't working right now.");
+    }
+    if (error instanceof Anthropic.APIConnectionError) {
+      console.error("transcribe: could not reach the model");
+      return fail(502, "The transcription service couldn't be reached. Please try again.");
+    }
+    if (error instanceof Anthropic.APIError) {
+      console.error(`transcribe: model API error ${error.status}`);
+      return fail(502, "The page couldn't be transcribed. Please try again.");
+    }
+    console.error("transcribe: unexpected error while reading the model's answer");
+    return fail(502, "The page couldn't be transcribed. Please try again.");
+  }
+}
