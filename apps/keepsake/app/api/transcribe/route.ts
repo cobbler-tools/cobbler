@@ -24,8 +24,14 @@ const toOutputFormat = betaJSONSchemaOutputFormat as unknown as (
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
-// One place to change the model. Opus 5.6 needs 30-day data retention on the API organisation.
-const TRANSCRIBE_MODEL = "claude-opus-5-6";
+// One place to change the model. To compare, swap between:
+//   "claude-haiku-5-5"   cheapest; no server-side refusal fallback
+//   "claude-sonnet-5-6"  middle price
+//   "claude-opus-5-6"    most capable; needs 30-day data retention on the API organisation
+const TRANSCRIBE_MODEL: string = "claude-sonnet-5-6";
+
+// Server-side refusal fallback is a beta that only some models support; Haiku is not one of them.
+const SUPPORTS_REFUSAL_FALLBACK = ["claude-opus-5-6", "claude-sonnet-5-6"].includes(TRANSCRIBE_MODEL);
 
 function fail(status: number, error: string) {
   return Response.json({ error }, { status });
@@ -86,9 +92,11 @@ export async function POST(request: Request) {
     const message = await client.beta.messages.parse({
       model: TRANSCRIBE_MODEL,
       max_tokens: 16000,
-      // If the model declines for policy reasons, the API retries on a fallback model.
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default",
+      // Where supported: if the model declines for policy reasons, the API retries on a fallback model.
+      ...(SUPPORTS_REFUSAL_FALLBACK && {
+        betas: ["server-side-fallback-2026-07-01" as const],
+        fallbacks: "default" as const,
+      }),
       output_config: {
         effort: "medium",
         format: toOutputFormat(template.schema),
