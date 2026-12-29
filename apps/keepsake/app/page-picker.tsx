@@ -31,6 +31,11 @@ function readableSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function freePagesText(left: number): string {
+  if (left === 0) return "That was your last free page for today.";
+  return `${left} free ${left === 1 ? "page" : "pages"} left today.`;
+}
+
 // The server's error text, if the response carries one in the expected shape.
 async function readError(response: Response): Promise<string> {
   try {
@@ -54,6 +59,7 @@ export function PagePicker({ templateId }: { templateId: string }) {
   const [status, setStatus] = useState("");
   const [transcribing, setTranscribing] = useState(false);
   const [result, setResult] = useState<string | null>(null);
+  const [freeLeft, setFreeLeft] = useState<number | null>(null);
 
   useEffect(() => {
     if (!file) return;
@@ -78,6 +84,7 @@ export function PagePicker({ templateId }: { templateId: string }) {
     requestRef.current = null;
     setTranscribing(false);
     setResult(null);
+    setFreeLeft(null);
   }
 
   function reject(message: string) {
@@ -139,8 +146,13 @@ export function PagePicker({ templateId }: { templateId: string }) {
         return;
       }
       const data: unknown = await response.json();
+      const left =
+        typeof data === "object" && data !== null && "freePagesLeft" in data && typeof data.freePagesLeft === "number"
+          ? data.freePagesLeft
+          : null;
       setResult(JSON.stringify(data, null, 2));
-      setStatus("Transcription ready.");
+      setFreeLeft(left);
+      setStatus(left === null ? "Transcription ready." : `Transcription ready. ${freePagesText(left)}`);
     } catch {
       if (controller.signal.aborted) return; // removed or replaced: nothing to report
       setError("The page couldn't be sent. Check your connection and try again.");
@@ -207,6 +219,7 @@ export function PagePicker({ templateId }: { templateId: string }) {
       {result && (
         <section className="result" aria-labelledby="result-heading">
           <h3 id="result-heading">Transcription (raw)</h3>
+          {freeLeft !== null && <p className="picker-hint">{freePagesText(freeLeft)}</p>}
           <pre tabIndex={0}>{result}</pre>
         </section>
       )}

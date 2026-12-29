@@ -1,18 +1,21 @@
 // Transcribe step of the core pipeline. Template-agnostic: the template supplies
 // the prompt, the JSON schema and the shape check.
-// 1. (Free-use cap goes first, in a later change.)
-// 2. Refuse early if the server has no model key.
-// 3. Read the form: the page image and the template id.
-// 4. Check the image's size and real type (by its first bytes, not the browser's claim).
+// 1. Refuse early if the server has no model key.
+// 2. Read the form: the page image and the template id.
+// 3. Check the image's size and real type (by its first bytes, not the browser's claim).
+// 4. Free-use cap: reserve one of the visitor's free pages, or refuse.
 // 5. Send image + template prompt to the vision model, asking for schema-shaped JSON.
 // 6. Use the answer only if the model finished normally and the shape check passes.
-// 7. Return the fields. The image is never stored: it lives in memory for this request only.
+// 7. Return the fields, or give the reserved page back if anything failed.
+//    The image is never stored: it lives in memory for this request only.
 import Anthropic from "@anthropic-ai/sdk";
 import { betaJSONSchemaOutputFormat } from "@anthropic-ai/sdk/helpers/beta/json-schema";
 import { MAX_PAGE_BYTES, MAX_PAGE_LABEL, PAGE_TYPES_LABEL, type PageType } from "../../../lib/pages";
 import { getTemplate } from "../../../lib/templates";
 import type { AutoParseableBetaOutputFormat } from "@anthropic-ai/sdk/lib/beta-parser";
 import type { ObjectSchema } from "../../../lib/templates/types";
+import { refundPage, reservePage, visitorId } from "../../../lib/free-pages";
+import { FREE_PAGES_PER_VISITOR_PER_DAY } from "../../../lib/limits";
 
 // The SDK helper infers a TypeScript type from a literal schema. Ours comes from
 // whichever template was asked for, so the answer is typed `unknown` and the
@@ -50,11 +53,6 @@ function sniffPageType(bytes: Uint8Array): PageType | null {
 }
 
 export async function POST(request: Request) {
-  // ───────────────────────────────────────────────────────────────────────
-  // FREE-USE CAP GOES HERE. Every request past this point can cost money.
-  // Until the cap exists, this route must not be deployed publicly.
-  // ───────────────────────────────────────────────────────────────────────
-
   if (!process.env.ANTHROPIC_API_KEY) {
     return fail(503, "Transcription isn't configured on this server yet.");
   }
@@ -87,6 +85,23 @@ export async function POST(request: Request) {
   const mediaType = sniffPageType(bytes);
   if (!mediaType) return fail(415, `That file isn't a supported image. Use ${PAGE_TYPES_LABEL}.`);
 
+  // ───────────────────────────────────────────────────────────────────────
+  // FREE-USE CAP. Everything past this point costs money, so a page is
+  // reserved first and given back in `finally` unless the transcription succeeds.
+  // ───────────────────────────────────────────────────────────────────────
+  const visitor = visitorId(request);
+  const reservation = await reservePage(visitor);
+  if (!reservation.ok) {
+    if (reservation.reason === "visitor") {
+      return fail(429, `You've used today's ${FREE_PAGES_PER_VISITOR_PER_DAY} free pages. Come back tomorrow.`);
+    }
+    if (reservation.reason === "global") {
+      return fail(429, "Free transcription is paused for today. Please come back tomorrow.");
+    }
+    return fail(503, "Free transcription is unavailable right now. Please try again later.");
+  }
+
+  let succeeded = false;
   try {
     const client = new Anthropic(); // reads ANTHROPIC_API_KEY from the server environment
     const message = await client.beta.messages.parse({
@@ -124,7 +139,8 @@ export async function POST(request: Request) {
       return fail(502, "The transcription came back in an unexpected shape. Please try again.");
     }
 
-    return Response.json({ template: template.id, fields });
+    succeeded = true;
+    return Response.json({ template: template.id, fields, freePagesLeft: reservation.left });
   } catch (error) {
     // Log status only: never the image, the transcription or the key.
     if (error instanceof Anthropic.RateLimitError) {
@@ -145,5 +161,8 @@ export async function POST(request: Request) {
     }
     console.error("transcribe: unexpected error while reading the model's answer");
     return fail(502, "The page couldn't be transcribed. Please try again.");
+  } finally {
+    // A failed transcription doesn't use up a free page.
+    if (!succeeded) await refundPage(visitor);
   }
 }

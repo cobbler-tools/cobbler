@@ -1,0 +1,90 @@
+// The free-use cap, server-side only.
+// A page is reserved (counted) just before the model call and refunded if the
+// transcription fails, so only successful pages end up counted, and a burst of
+// simultaneous requests cannot slip past the limit.
+import { createHash } from "node:crypto";
+import { isIPv4, isIPv6 } from "node:net";
+import { getDb } from "./db";
+import { FREE_PAGES_GLOBAL_PER_DAY, FREE_PAGES_PER_VISITOR_PER_DAY } from "./limits";
+
+export type Reservation =
+  | { ok: true; left: number }
+  | { ok: false; reason: "visitor" | "global" | "unavailable" };
+
+// The first four groups (/64 network) of an IPv6 address: one home or device
+// usually owns the whole /64 and can rotate freely within it.
+function ipv6Network(address: string): string {
+  const [head, tail = ""] = address.split("::");
+  const headGroups = head ? head.split(":") : [];
+  const tailGroups = tail ? tail.split(":") : [];
+  const missing = Math.max(0, 8 - headGroups.length - tailGroups.length);
+  const groups = address.includes("::")
+    ? [...headGroups, ...Array<string>(missing).fill("0"), ...tailGroups]
+    : headGroups;
+  return groups.slice(0, 4).map((group) => group.replace(/^0+(?=.)/, "").toLowerCase()).join(":");
+}
+
+// Who is asking, as simply as possible for now: the network address the request
+// came from, hashed. Weak on purpose (shared addresses, VPNs, spoofable headers
+// when not behind a trusted proxy); the email gate will replace it.
+export function visitorId(request: Request): string {
+  const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+  let address = forwarded || request.headers.get("x-real-ip")?.trim() || "";
+
+  if (address.toLowerCase().startsWith("::ffff:")) address = address.slice(7); // IPv4 written as IPv6
+
+  let key = "unknown"; // everyone we cannot identify shares one allowance
+  if (isIPv4(address)) key = address;
+  else if (isIPv6(address)) key = ipv6Network(address);
+
+  return createHash("sha256").update(key).digest("hex");
+}
+
+// Count one page for this visitor today, if both limits allow it.
+export async function reservePage(visitor: string): Promise<Reservation> {
+  const sql = getDb();
+  if (!sql) {
+    console.error("free-pages: DATABASE_URL is not set");
+    return { ok: false, reason: "unavailable" };
+  }
+
+  try {
+    // One statement, so simultaneous requests cannot both take the last page.
+    const reserved = await sql<{ pages: number }[]>`
+      with today as (select (now() at time zone 'utc')::date as day),
+           total as (select coalesce(sum(pages), 0) as used from free_pages, today where free_pages.day = today.day)
+      insert into free_pages (day, visitor, pages)
+      select today.day, ${visitor}, 1 from today, total where total.used < ${FREE_PAGES_GLOBAL_PER_DAY}
+      on conflict (day, visitor) do update set pages = free_pages.pages + 1
+        where free_pages.pages < ${FREE_PAGES_PER_VISITOR_PER_DAY}
+      returning pages
+    `;
+    if (reserved.length > 0) {
+      return { ok: true, left: Math.max(0, FREE_PAGES_PER_VISITOR_PER_DAY - reserved[0].pages) };
+    }
+
+    // Nothing was counted: find out which limit said no.
+    const [{ used }] = await sql<{ used: number }[]>`
+      select coalesce(sum(pages), 0)::int as used from free_pages where day = (now() at time zone 'utc')::date
+    `;
+    return { ok: false, reason: used >= FREE_PAGES_GLOBAL_PER_DAY ? "global" : "visitor" };
+  } catch {
+    console.error("free-pages: could not reach the database to reserve a page");
+    return { ok: false, reason: "unavailable" };
+  }
+}
+
+// Give back a reserved page after a failed transcription.
+// If this fails the page stays counted, which errs on the side of the cap.
+export async function refundPage(visitor: string): Promise<void> {
+  try {
+    const sql = getDb();
+    if (!sql) return;
+    await sql`
+      update free_pages set pages = pages - 1
+      where day = (now() at time zone 'utc')::date and visitor = ${visitor} and pages > 0
+    `;
+  } catch {
+    console.error("free-pages: could not refund a page; it stays counted");
+  }
+}
