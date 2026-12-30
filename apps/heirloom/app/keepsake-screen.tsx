@@ -3,14 +3,26 @@
 // Review, layout and export in one screen: the keepsake page, edited where it stands.
 // Template-agnostic: the template's Layout says where each field goes; this screen
 // supplies the editing, the frame with the original handwriting, the layouts and print.
-// 1. Sidebar (screen only): layout picker, the [illegible] helper, print, choose another page.
-// 2. The page: the original image (zoomable) and the template's content, editable in place.
-// 3. Values live in the caller, so switching layout never loses an edit.
+// 1. Sidebar (screen only): the documents found on the page (when there are several), layout
+//    picker, the [illegible] helper, print, choose another page.
+// 2. The keepsake is the transcribed page: the original image (zoomable) once, and every
+//    document found on it (e.g. each recipe) in reading order, each in its own section,
+//    editable in place. Each document stays its own record; only the page shows them together.
+// 3. Documents live in the caller, so switching layout never loses an edit.
 // 4. Export is the browser's own Print / Save as PDF; print rules live in globals.css.
-// 5. While open, the document title is the keepsake's title, so a saved PDF is named after it.
+//    The whole keepsake prints by default; one document can be printed on its own.
+// 5. While open, the browser's title is the keepsake's title, so a saved PDF is named after it.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { KEEPSAKE_STYLES, type KeepsakeStyleId } from "../lib/keepsake-styles";
-import { countIllegible, fieldLines, fieldText, ILLEGIBLE, type ReviewValues } from "../lib/review";
+import {
+  countIllegible,
+  documentTitle,
+  fieldLines,
+  fieldText,
+  ILLEGIBLE,
+  type ReviewDocument,
+  type ReviewValues,
+} from "../lib/review";
 import type { FieldSpec, Layout } from "../lib/templates/types";
 import { FieldList } from "./editable-list";
 import { EditingContext, FieldText, type Editing } from "./editable-text";
@@ -19,8 +31,9 @@ import { PageZoom } from "./page-zoom";
 type KeepsakeScreenProps = {
   Layout: Layout;
   fields: FieldSpec[];
-  values: ReviewValues;
-  onChange: (values: ReviewValues) => void;
+  documents: ReviewDocument[]; // everything found on the page, in reading order
+  nouns: { one: string; many: string }; // what the template calls them, e.g. "recipe" / "recipes"
+  onChange: (documents: ReviewDocument[]) => void;
   imageUrl: string | null;
   imageName: string;
   styleId: KeepsakeStyleId;
@@ -29,10 +42,56 @@ type KeepsakeScreenProps = {
   onChooseAnother: () => void;
 };
 
+// One document on the keepsake page: the template's content for it, editable in place.
+function DocumentSection({
+  Layout,
+  fields,
+  document,
+  label,
+  printSkipped,
+  onValues,
+  announce,
+}: {
+  Layout: Layout;
+  fields: FieldSpec[];
+  document: ReviewDocument;
+  label?: string; // set when the page holds several, to tell them apart
+  printSkipped: boolean; // another document is being printed on its own
+  onValues: (values: ReviewValues) => void;
+  announce: (message: string) => void;
+}) {
+  const { values } = document;
+  const editing = useMemo<Editing>(
+    () => ({
+      values,
+      fields,
+      setField: (key, value) => onValues({ ...values, [key]: value }),
+      announce,
+    }),
+    [values, fields, onValues, announce],
+  );
+  const isEmpty = (field: string) => fieldText(values, field) === "" && fieldLines(values, field).length === 0;
+
+  return (
+    <section
+      className="keepsake-document"
+      aria-label={label}
+      tabIndex={-1}
+      data-document={document.id}
+      data-print-skip={printSkipped ? "true" : undefined}
+    >
+      <EditingContext.Provider value={editing}>
+        <Layout Text={FieldText} List={FieldList} isEmpty={isEmpty} />
+      </EditingContext.Provider>
+    </section>
+  );
+}
+
 export function KeepsakeScreen({
   Layout,
   fields,
-  values,
+  documents,
+  nouns,
   onChange,
   imageUrl,
   imageName,
@@ -44,25 +103,26 @@ export function KeepsakeScreen({
   const headingRef = useRef<HTMLHeadingElement>(null);
   const pageRef = useRef<HTMLElement>(null);
   const [announcement, setAnnouncement] = useState("");
-  const illegibleCount = countIllegible(values);
+  // The document being printed on its own, while the print dialog is open.
+  const [printOnly, setPrintOnly] = useState<string | null>(null);
+  const several = documents.length > 1;
+  const illegibleCount = documents.reduce((count, document) => count + countIllegible(document.values), 0);
 
-  const editing = useMemo<Editing>(
-    () => ({
-      values,
-      fields,
-      setField: (key, value) => onChange({ ...values, [key]: value }),
-      announce: setAnnouncement,
-    }),
-    [values, fields, onChange],
-  );
+  // A document's name on screen: its title, or e.g. "Recipe 2" while it has none.
+  const one = nouns.one.charAt(0).toUpperCase() + nouns.one.slice(1);
+  const nameOf = (document: ReviewDocument) =>
+    documentTitle(fields, document.values) || `${one} ${document.source.position}`;
 
-  const isEmpty = (field: string) => fieldText(values, field) === "" && fieldLines(values, field).length === 0;
+  function goToDocument(id: string) {
+    pageRef.current?.querySelector<HTMLElement>(`[data-document="${id}"]`)?.focus();
+  }
 
   // Tell keyboard and screen-reader users that the screen has changed.
   useEffect(() => headingRef.current?.focus(), []);
 
-  // The first single-line field is the page's name (for a recipe, its title).
-  const title = fieldText(values, fields.find((spec) => spec.kind === "text")?.key ?? "");
+  // The keepsake is named after its first document, or after the one being printed alone.
+  const named = documents.find((document) => document.id === printOnly) ?? documents[0];
+  const title = named ? documentTitle(fields, named.values) : "";
   useEffect(() => {
     const previous = document.title;
     if (title) document.title = title;
@@ -70,6 +130,16 @@ export function KeepsakeScreen({
       document.title = previous;
     };
   }, [title]);
+
+  // Printing one document alone: once the others are marked as skipped, open the
+  // print dialog, and unmark them when it closes.
+  useEffect(() => {
+    if (printOnly === null) return;
+    const done = () => setPrintOnly(null);
+    window.addEventListener("afterprint", done);
+    window.print();
+    return () => window.removeEventListener("afterprint", done);
+  }, [printOnly]);
 
   // Focus the next text that still contains [illegible], after the one in focus, wrapping round.
   function goToNextIllegible() {
@@ -94,6 +164,44 @@ export function KeepsakeScreen({
           Click any text on the page to fix it against the original. Nothing is saved yet: your changes stay in this
           browser tab.
         </p>
+
+        {several && (
+          <nav className="document-list" aria-labelledby="document-list-heading">
+            <h3 id="document-list-heading">
+              {documents.length} {nouns.many} found on this page
+            </h3>
+            <p className="picker-hint">
+              They are all on this keepsake, in the order they appear on the page. Choose one to go to it.
+            </p>
+            <ol>
+              {documents.map((document) => {
+                const name = nameOf(document);
+                const flagged = countIllegible(document.values);
+                return (
+                  <li key={document.id}>
+                    <button type="button" className="link-button" onClick={() => goToDocument(document.id)}>
+                      {name}
+                    </button>
+                    {flagged > 0 && (
+                      <span className="picker-hint">
+                        {" "}
+                        · {flagged} {flagged === 1 ? "place needs" : "places need"} a look
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      className="link-button document-list-print"
+                      aria-label={`Print only ${name}`}
+                      onClick={() => setPrintOnly(document.id)}
+                    >
+                      Print this {nouns.one} only
+                    </button>
+                  </li>
+                );
+              })}
+            </ol>
+          </nav>
+        )}
 
         <fieldset className="layout-picker">
           <legend>Layout</legend>
@@ -136,7 +244,7 @@ export function KeepsakeScreen({
 
         <div className="picker-actions">
           <button type="button" className="cta" onClick={() => window.print()}>
-            Print or save as PDF
+            {several ? "Print or save the whole page as PDF" : "Print or save as PDF"}
           </button>
           <button type="button" className="cta cta-quiet" onClick={onChooseAnother}>
             Choose another page
@@ -160,9 +268,20 @@ export function KeepsakeScreen({
           <figcaption>The original</figcaption>
         </figure>
         <div className="keepsake-typed">
-          <EditingContext.Provider value={editing}>
-            <Layout Text={FieldText} List={FieldList} isEmpty={isEmpty} />
-          </EditingContext.Provider>
+          {documents.map((document) => (
+            <DocumentSection
+              key={document.id}
+              Layout={Layout}
+              fields={fields}
+              document={document}
+              label={several ? nameOf(document) : undefined}
+              printSkipped={printOnly !== null && printOnly !== document.id}
+              onValues={(values) =>
+                onChange(documents.map((other) => (other.id === document.id ? { ...other, values } : other)))
+              }
+              announce={setAnnouncement}
+            />
+          ))}
         </div>
       </article>
 

@@ -9,14 +9,15 @@
 //    opens the keepsake screen, where the text is checked and fixed on the finished page.
 //    Everyone else gets the email gate in its place.
 // 6b. While a transcription runs or a keepsake is open, warn before the tab is refreshed or closed.
-// 6c. The edited values and the chosen layout live here, so nothing is lost when the layout changes.
+// 6c. The edited documents (a page may hold several) and the chosen layout live here, so nothing
+//     is lost when the layout changes. Each document records the page it came from.
 // 6. "Remove" cancels any request, clears everything and returns focus to the input.
 // 7. Announce errors (role="alert") and progress (aria-live).
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { readError } from "../lib/read-error";
 import { DEFAULT_KEEPSAKE_STYLE, type KeepsakeStyleId } from "../lib/keepsake-styles";
-import { toReviewValues, type ReviewValues } from "../lib/review";
+import { toReviewDocuments, type ReviewDocument } from "../lib/review";
 import { getTemplate } from "../lib/templates";
 import { EmailGate } from "./email-gate";
 import { KeepsakeScreen } from "./keepsake-screen";
@@ -55,6 +56,8 @@ type PagePickerProps = {
 export function PagePicker({ templateId, signedInAs }: PagePickerProps) {
   const template = getTemplate(templateId);
   const fields = template?.fields ?? [];
+  // What the template calls its documents, for a page that holds several.
+  const nouns = template?.multiple ?? { one: "document", many: "documents" };
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
   const requestRef = useRef<AbortController | null>(null);
@@ -64,8 +67,8 @@ export function PagePicker({ templateId, signedInAs }: PagePickerProps) {
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState("");
   const [transcribing, setTranscribing] = useState(false);
-  // The transcribed fields as the visitor edits them on the keepsake page.
-  const [review, setReview] = useState<ReviewValues | null>(null);
+  // The documents found on the page, as the visitor edits them on the keepsake page.
+  const [review, setReview] = useState<ReviewDocument[] | null>(null);
   const [edited, setEdited] = useState(false);
   // The page layout last chosen.
   const [styleId, setStyleId] = useState<KeepsakeStyleId>(DEFAULT_KEEPSAKE_STYLE);
@@ -191,19 +194,18 @@ export function PagePicker({ templateId, signedInAs }: PagePickerProps) {
         typeof data === "object" && data !== null && "freePagesLeft" in data && typeof data.freePagesLeft === "number"
           ? data.freePagesLeft
           : null;
-      const documents =
+      const found =
         typeof data === "object" && data !== null && "documents" in data && Array.isArray(data.documents)
           ? (data.documents as unknown[])
           : [];
-      // For now only the first document is shown; the keepsake will show them all.
-      setReview(toReviewValues(fields, documents[0]));
+      // Nothing is stored yet, so the page gets its id here; every document found on it carries it.
+      const documents = toReviewDocuments(fields, found.length > 0 ? found : [null], crypto.randomUUID());
+      setReview(documents);
       setEdited(false);
       setFreeLeft(left);
-      setStatus(
-        left === null
-          ? "Transcription ready to check."
-          : `Transcription ready to check. ${freePagesText(left)}`,
-      );
+      const foundText =
+        documents.length > 1 ? ` ${documents.length} ${nouns.many} found on this page.` : "";
+      setStatus(`Transcription ready to check.${foundText}${left === null ? "" : ` ${freePagesText(left)}`}`);
     } catch {
       if (controller.signal.aborted) return; // removed or replaced: nothing to report
       setError("The page couldn't be sent. Check your connection and try again.");
@@ -303,9 +305,10 @@ export function PagePicker({ templateId, signedInAs }: PagePickerProps) {
         <KeepsakeScreen
           Layout={template.Layout}
           fields={fields}
-          values={review}
-          onChange={(values) => {
-            setReview(values);
+          documents={review}
+          nouns={nouns}
+          onChange={(documents) => {
+            setReview(documents);
             setEdited(true);
           }}
           imageUrl={previewFailed ? null : previewUrl}

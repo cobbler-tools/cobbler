@@ -7,6 +7,18 @@ export type ReviewLine = { id: string; text: string };
 export type ReviewValue = string | ReviewLine[];
 export type ReviewValues = Record<string, ReviewValue>;
 
+// One transcribed document (e.g. one recipe) as the visitor edits it. A page may hold
+// several; each is its own record and stands alone, so it can later be stored, tagged
+// and searched by itself. `source` says where it came from.
+export type ReviewDocument = {
+  id: string;
+  source: {
+    pageId: string;   // the transcribed page it was found on
+    position: number; // its place on that page in reading order, from 1
+  };
+  values: ReviewValues;
+};
+
 let lineCount = 0;
 export function newLine(text = ""): ReviewLine {
   lineCount += 1;
@@ -31,6 +43,24 @@ export function toReviewValues(specs: FieldSpec[], fields: unknown): ReviewValue
     }
   }
   return values;
+}
+
+// One record per document the server found on the page, in reading order.
+let documentCount = 0;
+export function toReviewDocuments(specs: FieldSpec[], documents: unknown[], pageId: string): ReviewDocument[] {
+  return documents.map((fields, index) => {
+    documentCount += 1;
+    return {
+      id: `document-${documentCount}`,
+      source: { pageId, position: index + 1 },
+      values: toReviewValues(specs, fields),
+    };
+  });
+}
+
+// A document's name: its first single-line field (for a recipe, its title). "" if blank.
+export function documentTitle(specs: FieldSpec[], values: ReviewValues): string {
+  return fieldText(values, specs.find((spec) => spec.kind === "text")?.key ?? "");
 }
 
 // For layouts: a single field's text, trimmed ("" if empty or not a text field).
