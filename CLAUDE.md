@@ -48,3 +48,4 @@ Public repo. Built mostly by agents under the guardrails in this repo; Roger rev
 - Moving code into `packages/`
 - Requirements are unclear
 - Choosing or changing an AI model, provider or tier (cost and data retention are my call)
+- Before starting a new plan, run git status. If there are uncommitted changes, stop and tell me to commit them first.
