@@ -15,11 +15,11 @@
 // 7. Labels and headings that are not the writer's can be blended in, like any added text.
 // 5. After every change, focus is put somewhere sensible and the change is announced.
 // 6. An empty label or heading, and a block with no lines, are faint on screen and not printed.
-import { useEffect, useRef } from "react";
+import { Fragment, useEffect, useRef } from "react";
 import { asSections, newId, newLine, type ReviewBlock, type ReviewSection } from "../lib/review";
 import type { BlockSpec } from "../lib/templates/types";
 import { EditableLines } from "./editable-list";
-import { EditableText, useEditing } from "./editable-text";
+import { EditableText, MergedNote, useEditing } from "./editable-text";
 
 function hasText(block: ReviewBlock): boolean {
   return block.lines.some((line) => line.text.trim() !== "");
@@ -70,7 +70,7 @@ function Tools({
 
 // A sections field of the template, placed by its layout: <Sections field="sections" />.
 export function FieldSections({ field }: { field: string }) {
-  const { values, fields, setField, announce, word } = useEditing();
+  const { values, fields, setField, announce, word, merged } = useEditing();
   const wrapRef = useRef<HTMLDivElement>(null);
   // A selector for what should take focus once the change has rendered.
   const focusNext = useRef<string | null>(null);
@@ -185,8 +185,9 @@ export function FieldSections({ field }: { field: string }) {
         const labelText = section.label.text;
         const unlabeled = labelText.trim() === "";
         return (
+          <Fragment key={section.id}>
+          {merged?.sectionId === section.id && <MergedNote undo={merged.undo} />}
           <section
-            key={section.id}
             className="keepsake-section"
             data-section={section.id}
             aria-label={several ? labelText.trim() || name : undefined}
@@ -288,6 +289,7 @@ export function FieldSections({ field }: { field: string }) {
               ))}
             </p>
           </section>
+          </Fragment>
         );
       })}
       <button type="button" className="edit-add edit-add-section screen-only" data-tool="add-section" onClick={addSection}>

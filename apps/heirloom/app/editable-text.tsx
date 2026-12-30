@@ -37,6 +37,9 @@ export type Editing = {
   unwritten: string[]; // single text fields the writer left blank: text in them is added
   blended: string[]; // of those, the ones shown like the writer's text
   setBlended: (key: string, blend: boolean) => void;
+  // Set just after another document was merged into this one: where its content now
+  // starts (a section's id, or null if it brought no section), and how to undo the merge.
+  merged?: { sectionId: string | null; undo: () => void };
   announce: (message: string) => void;
 };
 
@@ -62,6 +65,20 @@ type EditableTextProps = {
   onUseSuggestion?: () => void;
   onDismissSuggestion?: () => void;
 };
+
+// Shown where two documents were just merged, on the rule that used to divide them. Screen only.
+export function MergedNote({ undo }: { undo: () => void }) {
+  return (
+    <p className="document-divider screen-only">
+      <span>
+        Merged.{" "}
+        <button type="button" className="link-button" data-control="undo-merge" onClick={undo}>
+          Undo
+        </button>
+      </span>
+    </p>
+  );
+}
 
 // Shows an added text like the writer's, or differently again. Looks only.
 export function BlendToggle({ name, blend, onBlend }: { name: string; blend: boolean; onBlend: (blend: boolean) => void }) {

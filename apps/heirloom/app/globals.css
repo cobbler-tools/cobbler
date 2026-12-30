@@ -328,12 +328,33 @@ main:has(.keepsake) { max-width: 84rem; }
   text-align: center;
 }
 .keepsake-typed { min-width: 0; overflow-wrap: anywhere; }
-/* Several documents on one page: one after another, clearly separated */
-.keepsake-document + .keepsake-document {
-  margin-top: var(--space-3);
-  padding-top: var(--space-3);
-  border-top: 3px double var(--color-accent);
+/* Several documents on one page: one after another, clearly separated by a double rule.
+   On screen the rule is the divider element, which also carries the merge control
+   (or "Merged. Undo"); in print the rule is a border (see the print rules). */
+.document-divider,
+.keepsake-typed .document-divider { /* the second selector outranks the page's own paragraph margins */
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin: var(--space-3) 0;
+  color: var(--color-muted);
+  font: 0.75rem var(--font-ui);
 }
+.document-divider::before,
+.document-divider::after { content: ""; flex: 1; border-top: 3px double var(--color-accent); }
+.document-divider-button {
+  padding: 0 calc(var(--space-1) / 2);
+  border: 0;
+  border-radius: calc(var(--radius) / 2);
+  background: none;
+  color: var(--color-muted);
+  font: inherit;
+  opacity: 0.45; /* faint until the divider is hovered or the button has focus */
+  cursor: pointer;
+}
+.document-divider:hover .document-divider-button,
+.document-divider-button:focus-visible { color: var(--color-accent); opacity: 1; }
+.document-divider-button:focus-visible { outline: 3px solid var(--color-ink); outline-offset: 2px; }
 .keepsake-document:focus-visible { outline: 2px solid var(--color-accent); outline-offset: var(--space-1); }
 .keepsake-title { margin: 0; font-size: 2em; font-weight: 500; line-height: 1.15; }
 .keepsake-meta { margin: var(--space-1) 0 0; color: var(--color-muted); font-style: italic; }
@@ -587,11 +608,11 @@ main:has(.keepsake) { max-width: 84rem; }
   .keepsake-heading { break-after: avoid; }
   /* A short document stays on one sheet. When one is printed on its own, the rest are left out. */
   .keepsake-document { break-inside: avoid; }
-  .keepsake-document + .keepsake-document { margin-top: var(--space-2); padding-top: var(--space-2); }
-  .keepsake-document[data-print-skip="true"] { display: none; }
-  .keepsake-document[data-print-skip="true"] + .keepsake-document:not([data-print-skip="true"]) {
-    margin-top: 0;
-    padding-top: 0;
-    border-top: 0;
+  .keepsake-document ~ .keepsake-document {
+    margin-top: var(--space-2);
+    padding-top: var(--space-2);
+    border-top: 3px double var(--color-accent);
   }
+  .keepsake-document[data-print-skip="true"] { display: none; }
+  .keepsake-document[data-print-alone="true"] { margin-top: 0; padding-top: 0; border-top: 0; }
 }

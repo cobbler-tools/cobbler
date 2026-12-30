@@ -5,6 +5,9 @@
 // supplies the editing, the frame with the original handwriting, the layouts and print.
 // 1. Sidebar (screen only): the documents found on the page (when there are several), layout
 //    picker, the [illegible] helper, print, choose another page.
+// 1b. A wrong split is fixed on the page itself: the rule between two documents carries
+//    "Merge with the ... above" (screen only). After a merge, "Merged. Undo" stands in
+//    the same spot until the next edit.
 // 2. The keepsake is the transcribed page: the original image (zoomable) once, and every
 //    document found on it (e.g. each recipe) in reading order, each in its own section,
 //    editable in place. Each document stays its own record; only the page shows them together.
@@ -12,13 +15,15 @@
 // 4. Export is the browser's own Print / Save as PDF; print rules live in globals.css.
 //    The whole keepsake prints by default; one document can be printed on its own.
 // 5. While open, the browser's title is the keepsake's title, so a saved PDF is named after it.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { KEEPSAKE_STYLES, type KeepsakeStyleId } from "../lib/keepsake-styles";
 import {
   countIllegible,
   documentTitle,
   fieldIsEmpty,
+  asSections,
   ILLEGIBLE,
+  mergeIntoPrevious,
   type ReviewDocument,
   type Words,
   wordFor,
@@ -26,7 +31,7 @@ import {
 import type { FieldSpec, Layout } from "../lib/templates/types";
 import { FieldList } from "./editable-list";
 import { FieldSections } from "./editable-sections";
-import { EditingContext, FieldHeading, FieldText, type Editing } from "./editable-text";
+import { EditingContext, FieldHeading, FieldText, MergedNote, type Editing } from "./editable-text";
 import { PageZoom } from "./page-zoom";
 
 type KeepsakeScreenProps = {
@@ -52,6 +57,8 @@ function DocumentSection({
   words,
   label,
   printSkipped,
+  printAlone,
+  merged,
   onDocument,
   announce,
 }: {
@@ -61,6 +68,8 @@ function DocumentSection({
   words?: Words;
   label?: string; // set when the page holds several, to tell them apart
   printSkipped: boolean; // another document is being printed on its own
+  printAlone: boolean; // this one is being printed on its own
+  merged?: Editing["merged"]; // another document was just merged into this one
   onDocument: (document: ReviewDocument) => void;
   announce: (message: string) => void;
 }) {
@@ -80,9 +89,10 @@ function DocumentSection({
           ...document,
           blended: blend ? [...document.blended, key] : document.blended.filter((other) => other !== key),
         }),
+      merged,
       announce,
     }),
-    [document, values, fields, words, onDocument, announce],
+    [document, values, fields, words, merged, onDocument, announce],
   );
   const isEmpty = (field: string) => fieldIsEmpty(values, field);
 
@@ -94,10 +104,13 @@ function DocumentSection({
       tabIndex={-1}
       data-document={document.id}
       data-print-skip={printSkipped ? "true" : undefined}
+      data-print-alone={printAlone ? "true" : undefined}
     >
       <EditingContext.Provider value={editing}>
         <Layout Text={FieldText} List={FieldList} Sections={FieldSections} Heading={FieldHeading} isEmpty={isEmpty} />
       </EditingContext.Provider>
+      {/* The merged document brought no section to mark, so the note goes at the end. */}
+      {merged && merged.sectionId === null && <MergedNote undo={merged.undo} />}
     </section>
   );
 }
@@ -133,6 +146,50 @@ export function KeepsakeScreen({
 
   function goToDocument(id: string) {
     pageRef.current?.querySelector<HTMLElement>(`[data-document="${id}"]`)?.focus();
+  }
+
+  // The last merge, so it can be undone. It only counts while the documents are still
+  // exactly as the merge left them: any edit after it makes `canUndo` false.
+  const [lastMerge, setLastMerge] = useState<{
+    before: ReviewDocument[];
+    after: ReviewDocument[];
+    intoId: string; // the document that took the other one in
+    sectionId: string | null; // where the merged content now starts
+  } | null>(null);
+  const canUndo = lastMerge !== null && lastMerge.after === documents;
+  // A selector for what takes focus once a merge, or its undo, has rendered:
+  // the Undo button, or the restored Merge button, in the spot just used.
+  const focusNext = useRef<string | null>(null);
+  useEffect(() => {
+    const selector = focusNext.current;
+    if (!selector) return;
+    focusNext.current = null;
+    pageRef.current?.querySelector<HTMLElement>(selector)?.focus();
+  }, [documents]);
+
+  function mergeDocument(index: number) {
+    const into = documents[index - 1];
+    if (!into) return;
+    const after = mergeIntoPrevious(fields, documents, index);
+    // The first section the earlier document did not have before is where the merged content starts.
+    const sectionIds = (document: ReviewDocument | undefined) =>
+      document ? Object.values(document.values).flatMap((value) => asSections(value).map((section) => section.id)) : [];
+    const had = sectionIds(into);
+    const sectionId = sectionIds(after[index - 1]).find((id) => !had.includes(id)) ?? null;
+    setLastMerge({ before: documents, after, intoId: into.id, sectionId });
+    focusNext.current = '[data-control="undo-merge"]';
+    onChange(after);
+    const left = `${after.length} ${after.length === 1 ? nouns.one : nouns.many} on this page.`;
+    setAnnouncement(`Merged into ${nameOf(into)}. ${left}`);
+  }
+
+  function undoMerge() {
+    if (!lastMerge || !canUndo) return;
+    const restored = lastMerge.before.find((document) => !lastMerge.after.some((kept) => kept.id === document.id));
+    focusNext.current = restored ? `[data-merge="${restored.id}"]` : null;
+    onChange(lastMerge.before);
+    setLastMerge(null);
+    setAnnouncement(`Merge undone. ${lastMerge.before.length} ${nouns.many} on this page.`);
   }
 
   // Tell keyboard and screen-reader users that the screen has changed.
@@ -214,6 +271,7 @@ export function KeepsakeScreen({
                     >
                       Print this {nouns.one} only
                     </button>
+
                   </li>
                 );
               })}
@@ -301,20 +359,41 @@ export function KeepsakeScreen({
           <figcaption>The original</figcaption>
         </figure>
         <div className="keepsake-typed">
-          {documents.map((document) => (
+          {documents.map((document, index) => (
+            <Fragment key={document.id}>
+            {/* The rule between two documents, with the way to undo a wrong split. Screen only. */}
+            {index > 0 && (
+              <div className="document-divider screen-only">
+                <button
+                  type="button"
+                  className="document-divider-button"
+                  data-merge={document.id}
+                  aria-label={`Merge ${nameOf(document)} with the ${nouns.one} above, ${nameOf(documents[index - 1])}`}
+                  onClick={() => mergeDocument(index)}
+                >
+                  Merge with the {nouns.one} above
+                </button>
+              </div>
+            )}
             <DocumentSection
-              key={document.id}
               Layout={Layout}
               fields={fields}
               document={document}
               words={words}
               label={several ? nameOf(document) : undefined}
               printSkipped={printOnly !== null && printOnly !== document.id}
+              printAlone={printOnly === document.id}
+              merged={
+                canUndo && lastMerge.intoId === document.id
+                  ? { sectionId: lastMerge.sectionId, undo: undoMerge }
+                  : undefined
+              }
               onDocument={(changed) =>
                 onChange(documents.map((other) => (other.id === changed.id ? changed : other)))
               }
               announce={setAnnouncement}
             />
+            </Fragment>
           ))}
         </div>
       </article>

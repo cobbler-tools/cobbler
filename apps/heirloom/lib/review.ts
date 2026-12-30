@@ -237,3 +237,84 @@ export function countIllegible(values: ReviewValues): number {
   }
   return count;
 }
+
+// Fixing a wrong split: fold document `index` into the one before it. Driven by the
+// field specs only, so it works for any template. Nothing the writer wrote is lost:
+// - list and sections fields are appended, in order;
+// - the merged document's title (its first single-line field) becomes the label of its
+//   first section; if that section already has a label, the title gets a label-only
+//   section of its own just before it;
+// - any other single-line field fills the earlier document's if that is blank, and
+//   otherwise goes on its own line in the first long text field (e.g. notes);
+// - long text fields are joined, a blank line between them.
+// The earlier document keeps its own id, source page, language and headings.
+// Positions are renumbered. Returns the same list if there is nothing to merge.
+export function mergeIntoPrevious(specs: FieldSpec[], documents: ReviewDocument[], index: number): ReviewDocument[] {
+  const into = documents[index - 1];
+  const from = documents[index];
+  if (!into || !from) return documents;
+
+  const titleKey = specs.find((spec) => spec.kind === "text")?.key;
+  const sectionsKey = specs.find((spec) => spec.kind === "sections")?.key;
+  const notesKey = specs.find((spec) => spec.kind === "longText")?.key;
+  // Text is the writer's unless it was typed into a field the writer left blank.
+  const writtenIn = (document: ReviewDocument, key: string) =>
+    fieldText(document.values, key) !== "" && !document.unwritten.includes(key);
+
+  const values: ReviewValues = { ...into.values };
+  const nowWritten = new Set<string>(); // blank fields of the earlier document that receive the writer's text
+  const displaced: { text: string; written: boolean }[] = []; // single lines with nowhere else to go
+
+  for (const spec of specs) {
+    const key = spec.key;
+    if (spec.kind === "list") {
+      values[key] = [...asLines(into.values[key]), ...asLines(from.values[key])];
+    } else if (spec.kind === "sections") {
+      let moved = asSections(from.values[key]);
+      const title = key === sectionsKey && titleKey ? fieldText(from.values, titleKey) : "";
+      if (title && titleKey) {
+        const label: ReviewLabel = { text: title, origin: writtenIn(from, titleKey) ? "written" : "added" };
+        const [first, ...rest] = moved;
+        moved =
+          first && first.label.text.trim() === ""
+            ? [{ id: first.id, label, blocks: first.blocks }, ...rest] // its suggestion is no longer needed
+            : [{ id: newId(), label, blocks: [] }, ...moved];
+      }
+      values[key] = [...asSections(into.values[key]), ...moved];
+    } else if (spec.kind === "text") {
+      const text = fieldText(from.values, key);
+      if (text === "" || (key === titleKey && sectionsKey)) continue; // blank, or already used as a label
+      if (fieldText(into.values, key) === "") {
+        values[key] = text;
+        if (writtenIn(from, key)) nowWritten.add(key);
+      } else {
+        displaced.push({ text, written: writtenIn(from, key) });
+      }
+    }
+  }
+
+  for (const spec of specs) {
+    if (spec.kind !== "longText") continue;
+    const key = spec.key;
+    const extra = key === notesKey ? displaced : [];
+    const parts = [fieldText(into.values, key), extra.map((line) => line.text).join("\n"), fieldText(from.values, key)];
+    values[key] = parts.filter((part) => part !== "").join("\n\n");
+    if (writtenIn(from, key) || extra.some((line) => line.written)) nowWritten.add(key);
+  }
+  // A template with no long text field: keep displaced lines at the end of the title rather than lose them.
+  if (!notesKey && titleKey && displaced.length > 0) {
+    values[titleKey] = [fieldText(values, titleKey), ...displaced.map((line) => line.text)].join(" ");
+  }
+
+  const merged: ReviewDocument = {
+    ...into,
+    values,
+    unwritten: into.unwritten.filter((key) => !nowWritten.has(key)),
+  };
+  return documents
+    .filter((_, at) => at !== index)
+    .map((document, at) => {
+      const kept = at === index - 1 ? merged : document;
+      return { ...kept, source: { ...kept.source, position: at + 1 } };
+    });
+}
