@@ -3,6 +3,7 @@ import { findEmail } from "../lib/email-codes";
 import { getSession } from "../lib/session";
 import { templates } from "../lib/templates";
 import { PagePicker } from "./page-picker";
+import { ThemePicker } from "./theme-picker";
 
 export default async function Home() {
   // Read the session on the server; only the visitor's own email goes to the client.
@@ -11,6 +12,7 @@ export default async function Home() {
 
   return (
     <main>
+      <ThemePicker />
       {/* screen-only: left out when a keepsake page is printed */}
       <h1 className="screen-only">Take it to the cobbler.</h1>
       <p className="tagline screen-only">Precious handwritten pages in, book-worthy keepsakes out. Recipes first, letters and journals next.</p>

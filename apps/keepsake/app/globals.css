@@ -1,10 +1,46 @@
-:root {
+/* Colour themes. The list of themes is in lib/themes.ts; each one is a block of
+   these variables under [data-theme="<id>"].
+   Light is the base. It is also pinned on the keepsake page (.keepsake), which
+   stays paper in every theme so the preview matches what prints. */
+:root,
+[data-theme="light"],
+.keepsake {
+  color-scheme: light;
   --color-ink: #1e1e1e;
   --color-paper: #faf6ef;
   --color-accent: #8a4b2a;
+  --color-on-accent: #ffffff; /* text on an accent-coloured button */
   --color-muted: #6a6a6a;
   --color-error: #a32020;
   --color-flag: #fbe8b0;
+}
+
+/* Dark, warm: screen only, so printing always uses the paper colours. */
+@media screen {
+  [data-theme="dark"] {
+    color-scheme: dark;
+    --color-ink: #f0e6d8;
+    --color-paper: #1f1814;
+    --color-accent: #d99a6c;
+    --color-on-accent: #1f1814;
+    --color-muted: #b3a596;
+    --color-error: #f29b8b;
+    --color-flag: #4a3a12;
+  }
+  /* Repeated after the dark block so the page keeps its paper colours inside a dark theme. */
+  [data-theme] .keepsake {
+    color-scheme: light;
+    --color-ink: #1e1e1e;
+    --color-paper: #faf6ef;
+    --color-accent: #8a4b2a;
+    --color-on-accent: #ffffff;
+    --color-muted: #6a6a6a;
+    --color-error: #a32020;
+    --color-flag: #fbe8b0;
+  }
+}
+
+:root {
   --font-body: Georgia, "Times New Roman", serif;
   --font-ui: system-ui, -apple-system, "Segoe UI", sans-serif;
   /* Keepsake page only. --font-garamond and --font-inter are set by next/font in layout.tsx. */
@@ -34,6 +70,26 @@ main {
 
 h1 { font-size: 2.25rem; margin: 0 0 var(--space-1); }
 
+/* Theme picker: a small labelled select, top right */
+.theme-picker {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--space-1);
+  margin: 0 0 var(--space-2);
+  font: 0.9rem var(--font-ui);
+  color: var(--color-muted);
+}
+.theme-picker select {
+  padding: calc(var(--space-1) / 2) var(--space-1);
+  border: 1px solid var(--color-muted);
+  border-radius: var(--radius);
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font: inherit;
+}
+.theme-picker select:focus-visible { outline: 3px solid var(--color-ink); outline-offset: 2px; }
+
 .tagline { font-family: var(--font-ui); color: var(--color-muted); margin: 0 0 var(--space-3); }
 
 .steps { font-family: var(--font-ui); padding-left: 1.25rem; }
@@ -46,7 +102,7 @@ h1 { font-size: 2.25rem; margin: 0 0 var(--space-1); }
   border: 0;
   border-radius: var(--radius);
   background: var(--color-accent);
-  color: #fff;
+  color: var(--color-on-accent);
   font: 600 1rem var(--font-ui);
   cursor: pointer;
 }
@@ -66,7 +122,7 @@ h1 { font-size: 2.25rem; margin: 0 0 var(--space-1); }
   border: 0;
   border-radius: var(--radius);
   background: var(--color-accent);
-  color: #fff;
+  color: var(--color-on-accent);
   font: 600 1rem var(--font-ui);
   cursor: pointer;
 }
@@ -246,6 +302,8 @@ main:has(.keepsake) { max-width: 84rem; }
   display: grid;
   gap: var(--space-3);
   padding: var(--space-3);
+  background: var(--color-paper); /* a sheet of paper, whatever the app's theme */
+  color: var(--color-ink);
   border: 1px solid var(--color-muted);
   border-radius: var(--radius);
   font-family: var(--font-keepsake-serif);
@@ -419,7 +477,7 @@ main:has(.keepsake) { max-width: 84rem; }
   main,
   main:has(.keepsake) { max-width: none; padding: 0; }
   .picker { margin-top: 0; }
-  .keepsake { margin-top: 0; padding: 0; border: 0; gap: var(--space-2); font-size: 11pt; }
+  .keepsake { margin-top: 0; padding: 0; border: 0; background: none; gap: var(--space-2); font-size: 11pt; }
   .keepsake-style-modern { font-size: 10pt; }
   .keepsake-style-original-first { font-size: 9.5pt; }
   .keepsake-screen { display: block; margin-top: 0; }

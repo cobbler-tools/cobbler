@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { EB_Garamond, Inter } from "next/font/google";
+import { themeScript } from "../lib/themes";
 import "./globals.css";
 
 // Keepsake page fonts, served from this site (next/font downloads them at build time).
@@ -15,7 +16,17 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${keepsakeSerif.variable} ${keepsakeSans.variable}`}>
+    // data-theme is corrected by the script below before first paint (saved choice, or
+    // the device's setting), so React is told not to treat that change as a mismatch.
+    <html
+      lang="en"
+      data-theme="light"
+      className={`${keepsakeSerif.variable} ${keepsakeSans.variable}`}
+      suppressHydrationWarning
+    >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
+      </head>
       <body>{children}</body>
     </html>
   );
