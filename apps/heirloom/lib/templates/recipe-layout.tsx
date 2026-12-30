@@ -4,7 +4,7 @@
 // described in types.ts. Parts marked data-empty are faint on screen and not printed.
 import type { LayoutProps } from "./types";
 
-export function RecipeLayout({ Text, Sections, isEmpty }: LayoutProps) {
+export function RecipeLayout({ Text, Sections, Heading, isEmpty }: LayoutProps) {
   const mark = (field: string) => (isEmpty(field) ? "true" : undefined);
 
   return (
@@ -22,7 +22,9 @@ export function RecipeLayout({ Text, Sections, isEmpty }: LayoutProps) {
       <Sections field="sections" />
 
       <section className="keepsake-note" data-empty={mark("notes")}>
-        <h4>Notes</h4>
+        <h4>
+          <Heading field="notes" />
+        </h4>
         <p>
           <Text field="notes" />
         </p>

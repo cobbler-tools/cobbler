@@ -36,6 +36,9 @@ export type ReviewDocument = {
     position: number; // its place on that page in reading order, from 1
   };
   values: ReviewValues;
+  // Headings the layout puts above fields (e.g. "Notes"), once the visitor has changed
+  // or cleared them, by field key. Until then the template's own word is used.
+  headings: Record<string, ReviewLabel>;
 };
 
 // Ids are random, not counted: a counter restarts when this module is reloaded while
@@ -133,6 +136,7 @@ export function toReviewDocuments(specs: FieldSpec[], documents: unknown[], page
       id: newId(),
       source: { pageId, position: index + 1 },
       values: toReviewValues(specs, fields),
+      headings: {},
     };
   });
 }

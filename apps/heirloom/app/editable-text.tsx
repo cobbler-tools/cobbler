@@ -12,9 +12,11 @@
 //    and [illegible] is flagged beside the text instead of inside it.
 // 4. FieldText is what a template's layout places: it reads the field's value and
 //    label from the editing context the keepsake screen provides.
+// 5. FieldHeading is the heading a layout puts above a field (e.g. "Notes"). It is the
+//    template's word, not the writer's, so the visitor can change it or clear it.
 import { createContext, useContext } from "react";
 import { IllegibleText } from "../lib/illegible-text";
-import { hasIllegible, type ReviewValue, type ReviewValues } from "../lib/review";
+import { hasIllegible, type ReviewLabel, type ReviewValue, type ReviewValues } from "../lib/review";
 import type { FieldSpec } from "../lib/templates/types";
 
 export const INLINE_HIGHLIGHT = true;
@@ -23,6 +25,8 @@ export type Editing = {
   values: ReviewValues;
   fields: FieldSpec[];
   setField: (key: string, value: ReviewValue) => void;
+  headings: Record<string, ReviewLabel>; // field headings the visitor has changed, by field key
+  setHeading: (key: string, heading: ReviewLabel) => void;
   announce: (message: string) => void;
 };
 
@@ -92,6 +96,24 @@ export function FieldText({ field }: { field: string }) {
       multiline={spec.kind === "longText"}
       placeholder={`Add ${spec.label.toLowerCase()}`}
       onChange={(text) => setField(field, text)}
+    />
+  );
+}
+
+// The heading above a field, placed by the layout: <h4><Heading field="notes" /></h4>.
+// Cleared, it is not printed.
+export function FieldHeading({ field }: { field: string }) {
+  const { fields, headings, setHeading } = useEditing();
+  const spec = fields.find((candidate) => candidate.key === field);
+  if (!spec) return null; // the layout named a field the template doesn't have
+  const heading = headings[field] ?? { text: spec.label, origin: "added" as const };
+
+  return (
+    <EditableText
+      label={`Heading for ${spec.label.toLowerCase()}`}
+      value={heading.text}
+      placeholder="Add a heading"
+      onChange={(text) => setHeading(field, { ...heading, text })}
     />
   );
 }

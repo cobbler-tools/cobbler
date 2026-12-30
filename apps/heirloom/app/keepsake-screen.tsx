@@ -20,12 +20,11 @@ import {
   fieldIsEmpty,
   ILLEGIBLE,
   type ReviewDocument,
-  type ReviewValues,
 } from "../lib/review";
 import type { FieldSpec, Layout } from "../lib/templates/types";
 import { FieldList } from "./editable-list";
 import { FieldSections } from "./editable-sections";
-import { EditingContext, FieldText, type Editing } from "./editable-text";
+import { EditingContext, FieldHeading, FieldText, type Editing } from "./editable-text";
 import { PageZoom } from "./page-zoom";
 
 type KeepsakeScreenProps = {
@@ -49,7 +48,7 @@ function DocumentSection({
   document,
   label,
   printSkipped,
-  onValues,
+  onDocument,
   announce,
 }: {
   Layout: Layout;
@@ -57,7 +56,7 @@ function DocumentSection({
   document: ReviewDocument;
   label?: string; // set when the page holds several, to tell them apart
   printSkipped: boolean; // another document is being printed on its own
-  onValues: (values: ReviewValues) => void;
+  onDocument: (document: ReviewDocument) => void;
   announce: (message: string) => void;
 }) {
   const { values } = document;
@@ -65,10 +64,12 @@ function DocumentSection({
     () => ({
       values,
       fields,
-      setField: (key, value) => onValues({ ...values, [key]: value }),
+      setField: (key, value) => onDocument({ ...document, values: { ...values, [key]: value } }),
+      headings: document.headings,
+      setHeading: (key, heading) => onDocument({ ...document, headings: { ...document.headings, [key]: heading } }),
       announce,
     }),
-    [values, fields, onValues, announce],
+    [document, values, fields, onDocument, announce],
   );
   const isEmpty = (field: string) => fieldIsEmpty(values, field);
 
@@ -81,7 +82,7 @@ function DocumentSection({
       data-print-skip={printSkipped ? "true" : undefined}
     >
       <EditingContext.Provider value={editing}>
-        <Layout Text={FieldText} List={FieldList} Sections={FieldSections} isEmpty={isEmpty} />
+        <Layout Text={FieldText} List={FieldList} Sections={FieldSections} Heading={FieldHeading} isEmpty={isEmpty} />
       </EditingContext.Provider>
     </section>
   );
@@ -276,8 +277,8 @@ export function KeepsakeScreen({
               document={document}
               label={several ? nameOf(document) : undefined}
               printSkipped={printOnly !== null && printOnly !== document.id}
-              onValues={(values) =>
-                onChange(documents.map((other) => (other.id === document.id ? { ...other, values } : other)))
+              onDocument={(changed) =>
+                onChange(documents.map((other) => (other.id === changed.id ? changed : other)))
               }
               announce={setAnnouncement}
             />

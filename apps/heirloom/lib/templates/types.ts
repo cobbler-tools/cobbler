@@ -64,6 +64,8 @@ export type LayoutProps = {
   Text: ComponentType<{ field: string }>;                     // a "text" or "longText" field
   List: ComponentType<{ field: string; ordered?: boolean }>;  // a "list" field, as <ul> or <ol>
   Sections: ComponentType<{ field: string }>;                 // a "sections" field: labels, blocks and lines
+  Heading: ComponentType<{ field: string }>;                  // the heading above a field: starts as the
+                                                              // field's label; the visitor can change or clear it
   isEmpty: (field: string) => boolean;                        // nothing to print for this field
 };
 
