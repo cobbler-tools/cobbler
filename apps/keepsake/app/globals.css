@@ -155,7 +155,12 @@ main:has(.keepsake) { max-width: 64rem; } /* room for two columns, only while re
   border: 1px solid var(--color-muted);
   border-radius: var(--radius);
 }
-.zoom-region img { display: block; max-width: none; height: auto; }
+.zoom-region {
+  cursor: grab;
+  overscroll-behavior: contain; /* reaching an edge doesn't start scrolling the whole page */
+}
+.zoom-region-dragging { cursor: grabbing; user-select: none; }
+.zoom-region img { display: block; max-width: none; height: auto; user-select: none; }
 .zoom-region:focus-visible { outline: 3px solid var(--color-ink); outline-offset: 2px; }
 
 /* Small buttons: zoom controls and list line actions */
