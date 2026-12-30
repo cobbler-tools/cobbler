@@ -1,6 +1,7 @@
 "use client";
 
-// The original page on the review screen, zoomable to read faded handwriting.
+// The original page on the keepsake screen, zoomable to read faded handwriting.
+// When printing, the controls are hidden and the image prints whole (see globals.css).
 // 1. The image sits in a scrollable frame that can take focus, so arrow keys scroll it.
 //    Wheel, trackpad and touch scroll it natively.
 // 2. Dragging with a mouse or pen pans it (pointer events), with a grab / grabbing cursor.
@@ -78,7 +79,7 @@ export function PageZoom({ src, alt }: { src: string; alt: string }) {
 
   return (
     <div className="zoom">
-      <div className="zoom-controls" role="group" aria-label="Zoom the original page">
+      <div className="zoom-controls screen-only" role="group" aria-label="Zoom the original page">
         <button type="button" aria-disabled={atMin} onClick={() => changeZoom(Math.max(MIN_ZOOM, zoom - ZOOM_STEP))}>
           Zoom out
         </button>
@@ -90,7 +91,7 @@ export function PageZoom({ src, alt }: { src: string; alt: string }) {
         </button>
         <output aria-label="Zoom level">{Math.round(zoom * 100)}%</output>
       </div>
-      <p className="picker-hint">Drag or scroll to move around the page. With the keyboard, use the arrow keys.</p>
+      <p className="picker-hint screen-only">Drag or scroll to move around the page. With the keyboard, use the arrow keys.</p>
       {/* Focusable so keyboard users can scroll the zoomed page with the arrow keys. */}
       <div
         ref={frameRef}

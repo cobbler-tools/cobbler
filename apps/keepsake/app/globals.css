@@ -126,25 +126,8 @@ h1 { font-size: 2.25rem; margin: 0 0 var(--space-1); }
 .gate input.gate-code { flex: 0 1 9rem; letter-spacing: 0.25em; }
 .gate input:focus-visible { outline: 3px solid var(--color-ink); outline-offset: 2px; }
 
-/* Review: original page beside the editable transcription */
-main:has(.review) { max-width: 84rem; }
-main:has(.keepsake) { max-width: 64rem; } /* room for two columns, only while reviewing */
-
-.review { margin-top: var(--space-2); }
-.review h3 { margin: 0 0 var(--space-1); font-family: var(--font-body); }
-.review-columns {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: var(--space-3);
-  align-items: start;
-  margin-top: var(--space-2);
-}
-.review-page { position: sticky; top: var(--space-2); } /* the page stays in view while the fields scroll */
-
-@media (max-width: 60rem) {
-  .review-columns { grid-template-columns: minmax(0, 1fr); }
-  .review-page { position: static; }
-}
+/* Room for the sidebar and the page, only while a keepsake is open */
+main:has(.keepsake) { max-width: 84rem; }
 
 /* Zoomable page */
 .zoom-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); margin-bottom: var(--space-1); }
@@ -163,9 +146,8 @@ main:has(.keepsake) { max-width: 64rem; } /* room for two columns, only while re
 .zoom-region img { display: block; max-width: none; height: auto; user-select: none; }
 .zoom-region:focus-visible { outline: 3px solid var(--color-ink); outline-offset: 2px; }
 
-/* Small buttons: zoom controls and list line actions */
-.zoom-controls button,
-.review-line-actions button {
+/* Small buttons: zoom controls */
+.zoom-controls button {
   padding: calc(var(--space-1) / 2) var(--space-1);
   border: 1px solid var(--color-accent);
   border-radius: var(--radius);
@@ -174,61 +156,8 @@ main:has(.keepsake) { max-width: 64rem; } /* room for two columns, only while re
   font: 600 0.9rem var(--font-ui);
   cursor: pointer;
 }
-.zoom-controls button:focus-visible,
-.review-line-actions button:focus-visible { outline: 3px solid var(--color-ink); outline-offset: 2px; }
-.zoom-controls button[aria-disabled="true"],
-.review-line-actions button[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; }
-
-/* Fields */
-.review-fields > * + * { margin-top: var(--space-2); }
-.review-fields fieldset {
-  margin-inline: 0;
-  padding: var(--space-2);
-  border: 1px solid var(--color-muted);
-  border-radius: var(--radius);
-}
-.review-fields legend { padding: 0 var(--space-1); font-weight: 600; }
-
-.review-input input,
-.review-input textarea {
-  display: block;
-  width: 100%;
-  padding: var(--space-1);
-  border: 1px solid var(--color-muted);
-  border-radius: var(--radius);
-  background: var(--color-paper);
-  color: var(--color-ink);
-  font: inherit;
-}
-.review-input textarea { resize: vertical; }
-.review-input input:focus-visible,
-.review-input textarea:focus-visible { outline: 3px solid var(--color-ink); outline-offset: 2px; }
-
-/* [illegible]: marked by a tag in words as well as by colour */
-.review-input [data-illegible="true"] { border: 2px solid var(--color-accent); background: var(--color-flag); }
-.review-flag {
-  display: inline-block;
-  margin-top: calc(var(--space-1) / 2);
-  padding: 0 var(--space-1);
-  border-radius: var(--radius);
-  background: var(--color-flag);
-  font-size: 0.85rem;
-  font-weight: 600;
-}
-.review-summary { margin-bottom: 0; color: var(--color-muted); }
-.review-summary-flagged {
-  padding: var(--space-1) var(--space-2);
-  border-radius: var(--radius);
-  background: var(--color-flag);
-  color: var(--color-ink);
-}
-
-/* Lists */
-.review-list ol { margin: 0 0 var(--space-2); padding-left: 1.75rem; }
-.review-list li { margin-bottom: var(--space-2); }
-.review-list li::marker { color: var(--color-muted); }
-.review-line-actions { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-top: calc(var(--space-1) / 2); }
-.review-list > .cta { margin-top: 0; }
+.zoom-controls button:focus-visible { outline: 3px solid var(--color-ink); outline-offset: 2px; }
+.zoom-controls button[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; }
 
 .visually-hidden {
   position: absolute;
@@ -241,27 +170,81 @@ main:has(.keepsake) { max-width: 64rem; } /* room for two columns, only while re
 
 /* Keepsake page: the original handwriting beside or above the typed version.
    The core owns this frame and the three styles; templates supply only the typed content. */
-.keepsake-styles {
+/* Sidebar beside the page; above it on narrow screens */
+.keepsake-screen {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
-  gap: var(--space-2);
-  margin: 0;
-  padding: var(--space-2);
+  grid-template-columns: minmax(0, 18rem) minmax(0, 1fr);
+  gap: var(--space-3);
+  align-items: start;
+  margin-top: var(--space-2);
+}
+.keepsake-side { position: sticky; top: var(--space-2); max-height: calc(100vh - var(--space-3)); overflow-y: auto; }
+.keepsake-side h2 { margin-top: 0; }
+.keepsake-side h2:focus-visible { outline: 3px solid var(--color-ink); outline-offset: 2px; }
+@media (max-width: 60rem) {
+  .keepsake-screen { grid-template-columns: minmax(0, 1fr); }
+  .keepsake-side { position: static; max-height: none; overflow-y: visible; }
+}
+
+/* Layout picker: radio cards with a small drawing of each layout */
+.layout-picker { display: grid; gap: var(--space-1); margin: 0; padding: 0; border: 0; }
+.layout-picker legend { padding: 0; margin-bottom: var(--space-1); font-weight: 600; }
+.layout-picker label {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  gap: var(--space-1);
+  align-items: start;
+  padding: var(--space-1);
   border: 1px solid var(--color-muted);
   border-radius: var(--radius);
+  font-weight: 400;
+  cursor: pointer;
 }
-.keepsake-styles legend { padding: 0 var(--space-1); font-weight: 600; }
-.keepsake-styles label { display: flex; align-items: flex-start; gap: var(--space-1); font-weight: 400; cursor: pointer; }
-.keepsake-styles label strong { display: block; }
-.keepsake-styles input { margin-top: 0.3rem; accent-color: var(--color-accent); }
-.keepsake-styles input:focus-visible { outline: 3px solid var(--color-ink); outline-offset: 2px; }
-.keepsake-screen h2:focus-visible,
-.review h2:focus-visible { outline: 3px solid var(--color-ink); outline-offset: 2px; }
+.layout-picker label:has(input:checked) { border-color: var(--color-accent); box-shadow: inset 0 0 0 1px var(--color-accent); }
+.layout-picker label strong { display: block; }
+.layout-picker .picker-hint { display: block; margin: 0; font-size: 0.85rem; }
+.layout-picker input { margin-top: 0.3rem; accent-color: var(--color-accent); }
+.layout-picker input:focus-visible { outline: 3px solid var(--color-ink); outline-offset: 2px; }
+.layout-badge {
+  display: inline-block;
+  margin-left: var(--space-1);
+  padding: 0 var(--space-1);
+  border: 1px solid var(--color-accent);
+  border-radius: var(--radius);
+  color: var(--color-accent);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.layout-thumb {
+  display: grid;
+  gap: 0.2rem;
+  width: 2.75rem;
+  height: 3.5rem;
+  padding: 0.25rem;
+  border: 1px solid var(--color-muted);
+  border-radius: calc(var(--radius) / 2);
+}
+.layout-thumb-image { background: var(--color-accent); opacity: 0.55; border-radius: 1px; }
+.layout-thumb-text {
+  background: repeating-linear-gradient(to bottom, var(--color-muted) 0 0.1rem, transparent 0.1rem 0.35rem);
+}
+.layout-thumb-classic { grid-template-columns: 2fr 3fr; }
+.layout-thumb-modern { grid-template-rows: 2fr 3fr; }
+.layout-thumb-original-first { grid-template-columns: 3fr 2fr; }
+
+/* [illegible] helper */
+.illegible-helper { color: var(--color-muted); }
+.illegible-helper-flagged {
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius);
+  background: var(--color-flag);
+  color: var(--color-ink);
+}
 
 .keepsake {
   display: grid;
   gap: var(--space-3);
-  margin-top: var(--space-3);
   padding: var(--space-3);
   border: 1px solid var(--color-muted);
   border-radius: var(--radius);
@@ -270,13 +253,8 @@ main:has(.keepsake) { max-width: 64rem; } /* room for two columns, only while re
   line-height: 1.45;
 }
 .keepsake-original { margin: 0; }
-.keepsake-original img {
-  display: block;
-  width: 100%;
-  height: auto;
-  border: 1px solid var(--color-muted);
-  border-radius: var(--radius);
-}
+/* The original sits in the zoom frame (see "Zoomable page"), which draws the border. */
+.keepsake-original .picker-hint { font-family: var(--font-ui); font-size: 0.85rem; }
 .keepsake-original figcaption {
   margin-top: var(--space-1);
   color: var(--color-muted);
@@ -297,15 +275,101 @@ main:has(.keepsake) { max-width: 64rem; } /* room for two columns, only while re
 .keepsake-typed ul,
 .keepsake-typed ol { margin: 0; padding-left: 1.25em; }
 .keepsake-typed li { margin-bottom: calc(var(--space-1) / 2); break-inside: avoid; }
+.keepsake-typed [data-empty="true"] > h4 { opacity: 0.55; }
 .keepsake-typed p { margin: 0; }
 .keepsake-note p { font-style: italic; white-space: pre-line; }
 
-/* [illegible] left in by the visitor: still readable, but quiet */
+/* [illegible] left in by the visitor: highlighted in place. Nothing here may change
+   the width of the letters (no italic, no bold, no padding), or the display layer
+   would stop lining up with the textarea under it. */
 .keepsake-illegible {
-  color: var(--color-muted);
-  font-style: italic;
+  background: var(--color-flag);
   text-decoration: underline dotted;
   text-underline-offset: 0.2em;
+}
+
+/* Text edited in place: a display layer over a textarea, in one grid cell.
+   Both layers must wrap identically, so they share every text property. */
+.edit { display: grid; position: relative; min-width: 0; }
+.edit-display,
+.edit-input {
+  grid-area: 1 / 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: inherit;
+  text-transform: inherit;
+  line-height: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+.edit-display { position: relative; z-index: 1; pointer-events: none; } /* clicks go through to the textarea */
+.edit-input {
+  display: block;
+  width: 100%;
+  height: 100%;
+  resize: none;
+  overflow: hidden;
+  background: transparent;
+  color: transparent; /* the display layer shows the text */
+  caret-color: var(--color-ink);
+  border-radius: calc(var(--radius) / 2);
+  outline-offset: 3px;
+  cursor: text;
+}
+.edit-input:hover { box-shadow: 0 1px 0 0 var(--color-muted); } /* subtle cue: this text can be edited */
+.edit-input:focus-visible { outline: 2px solid var(--color-accent); box-shadow: none; }
+.edit-placeholder { color: var(--color-muted); font-style: italic; }
+
+/* Fallback (INLINE_HIGHLIGHT = false): the textarea shows its own text, the display
+   layer only sizes the box, and [illegible] is flagged beside the text. */
+.edit-plain .edit-display { visibility: hidden; }
+.edit-plain .edit-input { color: inherit; }
+.edit-plain .edit-input[data-illegible="true"] { background: var(--color-flag); }
+.edit-flag {
+  justify-self: start;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius);
+  background: var(--color-flag);
+  font: 600 0.75rem var(--font-ui);
+}
+
+/* Lists edited in place: line controls sit in a gutter at the end of each line and
+   show when the line is hovered or has focus. */
+.edit-list li { position: relative; padding-right: 5.25rem; }
+.edit-line-actions {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: flex;
+  gap: 0.15rem;
+  opacity: 0;
+}
+.edit-list li:hover .edit-line-actions,
+.edit-list li:focus-within .edit-line-actions { opacity: 1; }
+.edit-line-actions button,
+.edit-add {
+  border: 1px solid var(--color-muted);
+  border-radius: calc(var(--radius) / 2);
+  background: var(--color-paper);
+  color: var(--color-accent);
+  font: 600 0.8rem var(--font-ui);
+  cursor: pointer;
+}
+.edit-line-actions button { width: 1.6rem; height: 1.6rem; padding: 0; }
+.edit-line-actions button:focus-visible,
+.edit-add:focus-visible { outline: 3px solid var(--color-ink); outline-offset: 2px; }
+.edit-line-actions button[aria-disabled="true"] { opacity: 0.4; cursor: not-allowed; }
+.edit-add { margin-top: calc(var(--space-1) / 2); padding: 0.1rem var(--space-1); opacity: 0; }
+.edit-list:hover .edit-add,
+.edit-list:focus-within .edit-add,
+.edit-list[data-empty="true"] .edit-add { opacity: 1; }
+@media (hover: none) {
+  .edit-add { opacity: 1; } /* touch screens have no hover to reveal it */
 }
 
 /* Classic cookbook: serif, centred title with a rule, original in a column beside the text */
@@ -319,7 +383,7 @@ main:has(.keepsake) { max-width: 64rem; } /* room for two columns, only while re
 
 /* Modern card: sans-serif, bold title, original across the top, short material in a side column */
 .keepsake-style-modern { font-family: var(--font-keepsake-sans); font-size: 1rem; }
-.keepsake-style-modern .keepsake-original img { max-height: 22rem; object-fit: contain; }
+.keepsake-style-modern .zoom-region { max-height: 22rem; }
 .keepsake-style-modern .keepsake-title { font-weight: 700; letter-spacing: -0.02em; }
 .keepsake-style-modern .keepsake-meta { font-style: normal; }
 .keepsake-style-modern .keepsake-body {
@@ -358,9 +422,18 @@ main:has(.keepsake) { max-width: 64rem; } /* room for two columns, only while re
   .keepsake { margin-top: 0; padding: 0; border: 0; gap: var(--space-2); font-size: 11pt; }
   .keepsake-style-modern { font-size: 10pt; }
   .keepsake-style-original-first { font-size: 9.5pt; }
+  .keepsake-screen { display: block; margin-top: 0; }
   .keepsake-original { break-inside: avoid; }
-  .keepsake-original img { max-height: 60vh; object-fit: contain; object-position: top; }
-  .keepsake-style-modern .keepsake-original img { max-height: 30vh; }
+  /* The original prints whole, whatever the zoom on screen. */
+  .zoom-region { max-height: none; overflow: visible; border: 0; }
+  .zoom-region img { width: 100% !important; max-height: 60vh; object-fit: contain; object-position: top; }
+  .keepsake-style-modern .zoom-region img { max-height: 30vh; }
+  /* Edited text prints from the display layer; inputs, gutters and empty parts are left out. */
+  .edit-input { display: none; }
+  .edit-plain .edit-display { visibility: visible; }
+  .edit-list li { padding-right: 0; }
+  .keepsake-typed [data-empty="true"] { display: none; }
+  .keepsake-illegible { color: var(--color-muted); }
   .keepsake-typed h4 { break-after: avoid; }
   .keepsake-heading { break-after: avoid; }
 }

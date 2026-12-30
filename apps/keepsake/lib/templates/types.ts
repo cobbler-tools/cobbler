@@ -2,7 +2,6 @@
 // The core pipeline (upload → transcribe → review → layout → export) is the same for all;
 // each template only defines what to pull out of the page and how to lay it out.
 import type { ComponentType } from "react";
-import type { ReviewValues } from "../review";
 
 export type TemplateId = "recipe";
 
@@ -20,7 +19,7 @@ export type ObjectSchema = {
   description?: string;
 };
 
-// How one field is shown and edited on the review screen. Plain data, so it can
+// How one field is labelled and edited on the keepsake page. Plain data, so it can
 // be handed to the browser. `key` is the field's name in the transcribed JSON.
 export type FieldSpec =
   | {
@@ -38,12 +37,19 @@ export type FieldSpec =
       optional?: boolean;
     };
 
-// What a template's keepsake layout receives: the reviewed values.
-export type LayoutProps = { values: ReviewValues };
+// What a template's keepsake layout receives from the core: the editable pieces
+// to place, by field key. The core owns the editing; the layout only decides where
+// each field goes and under which heading.
+export type LayoutProps = {
+  Text: ComponentType<{ field: string }>;                     // a "text" or "longText" field
+  List: ComponentType<{ field: string; ordered?: boolean }>;  // a "list" field, as <ul> or <ol>
+  isEmpty: (field: string) => boolean;                        // nothing to print for this field
+};
 
 // A template's layout is its typed content only, as semantic markup. The core
 // wraps it in the frame that always shows the original page, and styles it
-// through these shared class names, so every page style works for every template:
+// through these shared class names, so every page style works for every template.
+// Put data-empty="true" on a block whose field is empty: it is then not printed.
 //   keepsake-heading  the top block      keepsake-title  the main title
 //   keepsake-meta     a line under it    keepsake-body   wraps aside + main
 //   keepsake-aside    short reference material (e.g. ingredients)
@@ -58,7 +64,7 @@ export type Template<Fields> = {
   prompt: string;         // tells the vision model which fields to return as JSON
   schema: ObjectSchema;   // the JSON shape the model's answer must follow
   parse: (value: unknown) => Fields | null; // checks the model's answer; null if the shape is wrong
-  fields: FieldSpec[];    // how the review screen shows and edits each field, in order
+  fields: FieldSpec[];    // how each field is labelled and edited on the keepsake page
   Layout: Layout;         // the typed content of the keepsake page
   empty: Fields;          // a blank set of fields, used before transcription
 };

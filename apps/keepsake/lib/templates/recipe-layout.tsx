@@ -1,63 +1,40 @@
-// The recipe's typed content on the keepsake page: markup only.
-// The core supplies the frame (original image + this), the page styles and the print rules,
-// and styles this content through the shared class names described in types.ts.
-import { IllegibleText } from "../illegible-text";
-import { fieldLines, fieldText } from "../review";
+// The recipe's content on the keepsake page: where each field goes, as semantic markup.
+// The core supplies the editable Text and List pieces, the frame with the original image,
+// the page layouts and the print rules, and styles this through the shared class names
+// described in types.ts. Sections marked data-empty are faint on screen and not printed.
 import type { LayoutProps } from "./types";
 
-export function RecipeLayout({ values }: LayoutProps) {
-  const title = fieldText(values, "title");
-  const servings = fieldText(values, "servings");
-  const ingredients = fieldLines(values, "ingredients");
-  const steps = fieldLines(values, "steps");
-  const notes = fieldText(values, "notes");
+export function RecipeLayout({ Text, List, isEmpty }: LayoutProps) {
+  const mark = (field: string) => (isEmpty(field) ? "true" : undefined);
 
   return (
     <>
       <header className="keepsake-heading">
-        <h3 className="keepsake-title">{title ? <IllegibleText text={title} /> : "Untitled recipe"}</h3>
-        {servings && (
-          <p className="keepsake-meta">
-            <IllegibleText text={servings} />
-          </p>
-        )}
+        <h3 className="keepsake-title">
+          <Text field="title" />
+        </h3>
+        <p className="keepsake-meta" data-empty={mark("servings")}>
+          <Text field="servings" />
+        </p>
       </header>
 
       <div className="keepsake-body">
-        {ingredients.length > 0 && (
-          <section className="keepsake-aside">
-            <h4>Ingredients</h4>
-            <ul>
-              {ingredients.map((ingredient, index) => (
-                <li key={index}>
-                  <IllegibleText text={ingredient} />
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
-        {steps.length > 0 && (
-          <section className="keepsake-main">
-            <h4>Method</h4>
-            <ol>
-              {steps.map((step, index) => (
-                <li key={index}>
-                  <IllegibleText text={step} />
-                </li>
-              ))}
-            </ol>
-          </section>
-        )}
+        <section className="keepsake-aside" data-empty={mark("ingredients")}>
+          <h4>Ingredients</h4>
+          <List field="ingredients" />
+        </section>
+        <section className="keepsake-main" data-empty={mark("steps")}>
+          <h4>Method</h4>
+          <List field="steps" ordered />
+        </section>
       </div>
 
-      {notes && (
-        <section className="keepsake-note">
-          <h4>Notes</h4>
-          <p>
-            <IllegibleText text={notes} />
-          </p>
-        </section>
-      )}
+      <section className="keepsake-note" data-empty={mark("notes")}>
+        <h4>Notes</h4>
+        <p>
+          <Text field="notes" />
+        </p>
+      </section>
     </>
   );
 }

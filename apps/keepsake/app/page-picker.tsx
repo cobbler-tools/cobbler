@@ -6,21 +6,20 @@
 // 3. Make an object URL for the chosen file and revoke it when it is replaced or removed.
 // 4. Show the preview with the file name and size.
 // 5. Signed-in visitors get "Transcribe", which posts the page to /api/transcribe and then
-//    opens the review screen. Everyone else gets the email gate in its place.
-// 6b. While a transcription runs or a review is open, warn before the tab is refreshed or closed.
-// 6c. From review, "Make the keepsake page" opens the layout and export screen; "Back to review"
-//     returns with the same edits, because the values live here.
+//    opens the keepsake screen, where the text is checked and fixed on the finished page.
+//    Everyone else gets the email gate in its place.
+// 6b. While a transcription runs or a keepsake is open, warn before the tab is refreshed or closed.
+// 6c. The edited values and the chosen layout live here, so nothing is lost when the layout changes.
 // 6. "Remove" cancels any request, clears everything and returns focus to the input.
 // 7. Announce errors (role="alert") and progress (aria-live).
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { readError } from "../lib/read-error";
 import { DEFAULT_KEEPSAKE_STYLE, type KeepsakeStyleId } from "../lib/keepsake-styles";
-import { fieldText, toReviewValues, type ReviewValues } from "../lib/review";
+import { toReviewValues, type ReviewValues } from "../lib/review";
 import { getTemplate } from "../lib/templates";
 import { EmailGate } from "./email-gate";
 import { KeepsakeScreen } from "./keepsake-screen";
-import { ReviewScreen } from "./review-screen";
 import {
   ACCEPTED_PAGE_EXTENSIONS,
   ACCEPTED_PAGE_TYPES,
@@ -65,13 +64,10 @@ export function PagePicker({ templateId, signedInAs }: PagePickerProps) {
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState("");
   const [transcribing, setTranscribing] = useState(false);
-  // The transcribed fields as the visitor edits them. Kept here, not in the review
-  // screen, so the next pipeline step (layout) can read them.
+  // The transcribed fields as the visitor edits them on the keepsake page.
   const [review, setReview] = useState<ReviewValues | null>(null);
   const [edited, setEdited] = useState(false);
-  // Which screen shows the reviewed values, and the page style last chosen.
-  const [stage, setStage] = useState<"review" | "keepsake">("review");
-  const [returnedToReview, setReturnedToReview] = useState(false);
+  // The page layout last chosen.
   const [styleId, setStyleId] = useState<KeepsakeStyleId>(DEFAULT_KEEPSAKE_STYLE);
   const [freeLeft, setFreeLeft] = useState<number | null>(null);
   const focusInputNext = useRef(false);
@@ -121,8 +117,6 @@ export function PagePicker({ templateId, signedInAs }: PagePickerProps) {
     setTranscribing(false);
     setReview(null);
     setEdited(false);
-    setStage("review");
-    setReturnedToReview(false);
     setFreeLeft(null);
   }
 
@@ -301,8 +295,9 @@ export function PagePicker({ templateId, signedInAs }: PagePickerProps) {
       {/* Free transcription needs a verified email. The chosen page stays selected while signing in. */}
       {file && !review && !signedInAs && <EmailGate onSignedIn={() => router.refresh()} />}
 
-      {file && review && stage === "review" && (
-        <ReviewScreen
+      {file && review && template && (
+        <KeepsakeScreen
+          Layout={template.Layout}
           fields={fields}
           values={review}
           onChange={(values) => {
@@ -311,27 +306,10 @@ export function PagePicker({ templateId, signedInAs }: PagePickerProps) {
           }}
           imageUrl={previewFailed ? null : previewUrl}
           imageName={file.name}
-          note={freeLeft === null ? undefined : freePagesText(freeLeft)}
-          onChooseAnother={handleRemove}
-          onMakeKeepsake={template ? () => setStage("keepsake") : undefined}
-          focusOnOpen={returnedToReview}
-        />
-      )}
-
-      {file && review && template && stage === "keepsake" && (
-        <KeepsakeScreen
-          Layout={template.Layout}
-          values={review}
-          // The first single-line field is the page's name (for a recipe, its title).
-          title={fieldText(review, fields.find((spec) => spec.kind === "text")?.key ?? "")}
-          imageUrl={previewFailed ? null : previewUrl}
-          imageName={file.name}
           styleId={styleId}
           onStyleChange={setStyleId}
-          onBack={() => {
-            setReturnedToReview(true);
-            setStage("review");
-          }}
+          note={freeLeft === null ? undefined : freePagesText(freeLeft)}
+          onChooseAnother={handleRemove}
         />
       )}
     </section>
