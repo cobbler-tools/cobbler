@@ -17,14 +17,14 @@ import { KEEPSAKE_STYLES, type KeepsakeStyleId } from "../lib/keepsake-styles";
 import {
   countIllegible,
   documentTitle,
-  fieldLines,
-  fieldText,
+  fieldIsEmpty,
   ILLEGIBLE,
   type ReviewDocument,
   type ReviewValues,
 } from "../lib/review";
 import type { FieldSpec, Layout } from "../lib/templates/types";
 import { FieldList } from "./editable-list";
+import { FieldSections } from "./editable-sections";
 import { EditingContext, FieldText, type Editing } from "./editable-text";
 import { PageZoom } from "./page-zoom";
 
@@ -70,7 +70,7 @@ function DocumentSection({
     }),
     [values, fields, onValues, announce],
   );
-  const isEmpty = (field: string) => fieldText(values, field) === "" && fieldLines(values, field).length === 0;
+  const isEmpty = (field: string) => fieldIsEmpty(values, field);
 
   return (
     <section
@@ -81,7 +81,7 @@ function DocumentSection({
       data-print-skip={printSkipped ? "true" : undefined}
     >
       <EditingContext.Provider value={editing}>
-        <Layout Text={FieldText} List={FieldList} isEmpty={isEmpty} />
+        <Layout Text={FieldText} List={FieldList} Sections={FieldSections} isEmpty={isEmpty} />
       </EditingContext.Provider>
     </section>
   );

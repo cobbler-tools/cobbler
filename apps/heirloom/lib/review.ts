@@ -1,10 +1,29 @@
 // Review step: the transcribed fields as the visitor edits them in the browser.
 // Template-agnostic and browser-safe: everything is driven by the template's FieldSpec list.
-import type { FieldSpec } from "./templates/types";
+import type { BlockSpec, FieldSpec } from "./templates/types";
 
-// One line of a list field. The id stays with the line while lines are reordered.
-export type ReviewLine = { id: string; text: string };
-export type ReviewValue = string | ReviewLine[];
+// Whose words a piece of text is: "written" on the page by the writer, or "added"
+// afterwards (by the visitor, or a heading supplied by the template). Correcting a
+// misread word does not change it. This is a record of fact; how it looks is separate.
+export type Origin = "written" | "added";
+
+// One line of a list field or of a block. The id stays with the line while lines are reordered.
+export type ReviewLine = { id: string; text: string; origin: Origin };
+
+// A heading: a section's label or a block's heading.
+export type ReviewLabel = { text: string; origin: Origin };
+
+// A "sections" field: the document's parts in the order written. Each section has
+// its label ("" if the writer gave none) and its blocks of lines in the order they appear.
+export type ReviewBlock = { id: string; kind: string; heading: ReviewLabel; lines: ReviewLine[] };
+export type ReviewSection = {
+  id: string;
+  label: ReviewLabel;
+  suggestion?: string; // the model's idea for an unlabeled section: shown as an offer, never printed
+  blocks: ReviewBlock[];
+};
+
+export type ReviewValue = string | ReviewLine[] | ReviewSection[];
 export type ReviewValues = Record<string, ReviewValue>;
 
 // One transcribed document (e.g. one recipe) as the visitor edits it. A page may hold
@@ -19,10 +38,72 @@ export type ReviewDocument = {
   values: ReviewValues;
 };
 
-let lineCount = 0;
-export function newLine(text = ""): ReviewLine {
-  lineCount += 1;
-  return { id: `line-${lineCount}`, text };
+// Ids are random, not counted: a counter restarts when this module is reloaded while
+// lines made earlier are still on screen, and two lines would then share an id.
+export function newId(): string {
+  return crypto.randomUUID();
+}
+
+// A new line is the visitor's unless it comes from the transcription.
+export function newLine(text = "", origin: Origin = "added"): ReviewLine {
+  return { id: newId(), text, origin };
+}
+
+function isSection(item: ReviewLine | ReviewSection): item is ReviewSection {
+  return "blocks" in item;
+}
+
+// A value read as list lines ([] if it is something else).
+export function asLines(value: ReviewValue | undefined): ReviewLine[] {
+  return Array.isArray(value) ? (value as (ReviewLine | ReviewSection)[]).filter((item) => !isSection(item)) as ReviewLine[] : [];
+}
+
+// A value read as sections ([] if it is something else).
+export function asSections(value: ReviewValue | undefined): ReviewSection[] {
+  return Array.isArray(value) ? (value as (ReviewLine | ReviewSection)[]).filter(isSection) : [];
+}
+
+function writtenLines(raw: unknown): ReviewLine[] {
+  return Array.isArray(raw)
+    ? raw.filter((item): item is string => typeof item === "string").map((text) => newLine(text, "written"))
+    : [];
+}
+
+// Sections from the server's answer (shape: lib/templates/sections.ts). Blocks of a
+// kind the template doesn't have are left out. Block headings are the template's
+// words, so they start as "added".
+function toReviewSections(blocks: BlockSpec[], raw: unknown): ReviewSection[] {
+  if (!Array.isArray(raw)) return [];
+  const sections: ReviewSection[] = [];
+
+  for (const item of raw) {
+    if (typeof item !== "object" || item === null) continue;
+    const { label, suggestedLabel, blocks: rawBlocks } = item as Record<string, unknown>;
+    const text = typeof label === "string" ? label.trim() : "";
+    const reviewBlocks: ReviewBlock[] = [];
+
+    for (const rawBlock of Array.isArray(rawBlocks) ? rawBlocks : []) {
+      if (typeof rawBlock !== "object" || rawBlock === null) continue;
+      const { kind, lines } = rawBlock as Record<string, unknown>;
+      const spec = blocks.find((candidate) => candidate.kind === kind);
+      if (!spec) continue;
+      reviewBlocks.push({
+        id: newId(),
+        kind: spec.kind,
+        heading: { text: spec.heading, origin: "added" },
+        lines: writtenLines(lines),
+      });
+    }
+
+    sections.push({
+      id: newId(),
+      // An empty label has no writer: whatever is typed into it later is the visitor's.
+      label: { text, origin: text ? "written" : "added" },
+      ...(!text && typeof suggestedLabel === "string" && suggestedLabel.trim() && { suggestion: suggestedLabel.trim() }),
+      blocks: reviewBlocks,
+    });
+  }
+  return sections;
 }
 
 // Build the editable values from the server's answer. The answer is untrusted
@@ -35,9 +116,9 @@ export function toReviewValues(specs: FieldSpec[], fields: unknown): ReviewValue
   for (const spec of specs) {
     const raw = source[spec.key];
     if (spec.kind === "list") {
-      values[spec.key] = Array.isArray(raw)
-        ? raw.filter((item): item is string => typeof item === "string").map((text) => newLine(text))
-        : [];
+      values[spec.key] = writtenLines(raw);
+    } else if (spec.kind === "sections") {
+      values[spec.key] = toReviewSections(spec.blocks, raw);
     } else {
       values[spec.key] = typeof raw === "string" ? raw : "";
     }
@@ -46,12 +127,10 @@ export function toReviewValues(specs: FieldSpec[], fields: unknown): ReviewValue
 }
 
 // One record per document the server found on the page, in reading order.
-let documentCount = 0;
 export function toReviewDocuments(specs: FieldSpec[], documents: unknown[], pageId: string): ReviewDocument[] {
   return documents.map((fields, index) => {
-    documentCount += 1;
     return {
-      id: `document-${documentCount}`,
+      id: newId(),
       source: { pageId, position: index + 1 },
       values: toReviewValues(specs, fields),
     };
@@ -71,8 +150,23 @@ export function fieldText(values: ReviewValues, key: string): string {
 
 // For layouts: a list field's lines, trimmed, with blank lines left out.
 export function fieldLines(values: ReviewValues, key: string): string[] {
+  return asLines(values[key]).map((line) => line.text.trim()).filter((text) => text !== "");
+}
+
+// Every line of a section's blocks.
+function sectionLines(section: ReviewSection): ReviewLine[] {
+  return section.blocks.flatMap((block) => block.lines);
+}
+
+// For layouts: nothing to print for this field, whatever its kind.
+// Sections count by what the writer or visitor put in them: block headings alone are nothing.
+export function fieldIsEmpty(values: ReviewValues, key: string): boolean {
   const value = values[key];
-  return Array.isArray(value) ? value.map((line) => line.text.trim()).filter((text) => text !== "") : [];
+  if (typeof value === "string" || value === undefined) return fieldText(values, key) === "";
+  if (fieldLines(values, key).length > 0) return false;
+  return asSections(value).every(
+    (section) => section.label.text.trim() === "" && sectionLines(section).every((line) => line.text.trim() === ""),
+  );
 }
 
 // The marker the transcription uses for handwriting it could not read.
@@ -82,14 +176,18 @@ export function hasIllegible(text: string): boolean {
   return ILLEGIBLE.test(text);
 }
 
-// How many inputs (single fields and list lines) still contain the marker.
+// How many inputs (single fields, labels and lines) still contain the marker.
 export function countIllegible(values: ReviewValues): number {
   let count = 0;
   for (const value of Object.values(values)) {
     if (typeof value === "string") {
       if (hasIllegible(value)) count += 1;
     } else {
-      count += value.filter((line) => hasIllegible(line.text)).length;
+      count += asLines(value).filter((line) => hasIllegible(line.text)).length;
+      for (const section of asSections(value)) {
+        if (hasIllegible(section.label.text)) count += 1;
+        count += sectionLines(section).filter((line) => hasIllegible(line.text)).length;
+      }
     }
   }
   return count;

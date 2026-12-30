@@ -7,7 +7,7 @@ export type TemplateId = "recipe";
 
 // The small subset of JSON Schema that templates use to describe their fields.
 export type FieldSchema =
-  | { type: "string"; description?: string }
+  | { type: "string"; enum?: string[]; description?: string }
   | { type: "array"; items: FieldSchema; description?: string }
   | ObjectSchema;
 
@@ -35,7 +35,27 @@ export type FieldSpec =
       itemLabel: string;             // one line, e.g. "Ingredient" → "Ingredient 3", "Add ingredient"
       multiline?: boolean;           // lines are long (sentences), so give them a taller input
       optional?: boolean;
+    }
+  | {
+      key: string;
+      label: string;                 // names the field, e.g. "Sections"
+      kind: "sections";              // parts of the document in the order written, each with an
+                                     // optional label and blocks of lines (see lib/templates/sections.ts)
+      sectionLabel: string;          // one part, e.g. "Section" → "Section 2"
+      blocks: BlockSpec[];           // the kinds of block a section can hold
+      optional?: boolean;
     };
+
+// One kind of block inside a section, e.g. a recipe's ingredients or its method.
+export type BlockSpec = {
+  kind: string;                      // its name in the transcribed JSON, e.g. "ingredients"
+  heading: string;                   // the heading a new block starts with, e.g. "Ingredients".
+                                     // These are the template's words, not the writer's.
+  itemLabel: string;                 // one line, e.g. "Ingredient"
+  multiline?: boolean;               // lines are long (sentences)
+  ordered?: boolean;                 // numbered lines
+  role: "aside" | "main";            // styled as keepsake-aside or keepsake-main
+};
 
 // What a template's keepsake layout receives from the core: the editable pieces
 // to place, by field key. The core owns the editing; the layout only decides where
@@ -43,6 +63,7 @@ export type FieldSpec =
 export type LayoutProps = {
   Text: ComponentType<{ field: string }>;                     // a "text" or "longText" field
   List: ComponentType<{ field: string; ordered?: boolean }>;  // a "list" field, as <ul> or <ol>
+  Sections: ComponentType<{ field: string }>;                 // a "sections" field: labels, blocks and lines
   isEmpty: (field: string) => boolean;                        // nothing to print for this field
 };
 
@@ -51,9 +72,10 @@ export type LayoutProps = {
 // through these shared class names, so every page style works for every template.
 // Put data-empty="true" on a block whose field is empty: it is then not printed.
 //   keepsake-heading  the top block      keepsake-title  the main title
-//   keepsake-meta     a line under it    keepsake-body   wraps aside + main
+//   keepsake-meta     a line under it
 //   keepsake-aside    short reference material (e.g. ingredients)
 //   keepsake-main     the main text (e.g. steps)
+//   (a "sections" field puts keepsake-aside / keepsake-main on its blocks itself)
 //   keepsake-note     closing remarks
 export type Layout = ComponentType<LayoutProps>;
 

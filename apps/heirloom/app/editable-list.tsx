@@ -6,11 +6,13 @@
 //    tab order and become visible when the line is hovered or has focus.
 // 3. Keyboard in a line: Alt+Up / Alt+Down move it; Enter adds a line below (single-line
 //    lists); Backspace in an empty line removes it.
-// 4. "Add ..." ends the list; it shows on hover or focus, and always while the list is empty.
+// 4. "Add ..." ends the list and is always visible on screen.
 // 5. After every change, focus is put somewhere sensible and the change is announced.
 // No drag-and-drop: the buttons work the same for mouse, touch and keyboard.
+// EditableLines is the editor itself; FieldList connects it to a "list" field, and
+// the sections editor uses it for each block's lines.
 import { useEffect, useRef } from "react";
-import { newLine, type ReviewLine } from "../lib/review";
+import { asLines, newLine, type ReviewLine } from "../lib/review";
 import { EditableText, useEditing } from "./editable-text";
 
 type FocusTarget = { lineId?: string; control: "input" | "up" | "down" | "add"; atEnd?: boolean };
@@ -18,13 +20,34 @@ type FocusTarget = { lineId?: string; control: "input" | "up" | "down" | "add"; 
 // A list field of the template, placed by its layout: <List field="steps" ordered />.
 export function FieldList({ field, ordered }: { field: string; ordered?: boolean }) {
   const { values, fields, setField, announce } = useEditing();
+  const spec = fields.find((candidate) => candidate.key === field);
+  if (!spec || spec.kind !== "list") return null; // the layout named a field the template doesn't have
+
+  return (
+    <EditableLines
+      lines={asLines(values[field])}
+      onChange={(next) => setField(field, next)}
+      itemLabel={spec.itemLabel}
+      multiline={spec.multiline === true}
+      ordered={ordered}
+      announce={announce}
+    />
+  );
+}
+
+type EditableLinesProps = {
+  lines: ReviewLine[];
+  onChange: (lines: ReviewLine[]) => void;
+  itemLabel: string; // one line, e.g. "Ingredient" → "Ingredient 3", "Add ingredient"
+  multiline?: boolean; // lines are long (sentences): Enter makes a new line inside one
+  ordered?: boolean; // numbered: <ol>, otherwise <ul>
+  announce: (message: string) => void;
+};
+
+export function EditableLines({ lines, onChange, itemLabel: item, multiline = false, ordered, announce }: EditableLinesProps) {
   const wrapRef = useRef<HTMLDivElement>(null);
   // Where focus should land once the change has rendered.
   const focusNext = useRef<FocusTarget | null>(null);
-
-  const spec = fields.find((candidate) => candidate.key === field);
-  const value = values[field];
-  const lines: ReviewLine[] = Array.isArray(value) ? value : [];
 
   useEffect(() => {
     const target = focusNext.current;
@@ -41,11 +64,7 @@ export function FieldList({ field, ordered }: { field: string; ordered?: boolean
     }
   }, [lines]);
 
-  if (!spec || spec.kind !== "list") return null; // the layout named a field the template doesn't have
-  const item = spec.itemLabel;
   const itemLower = item.toLowerCase();
-  const multiline = spec.multiline === true;
-  const onChange = (next: ReviewLine[]) => setField(field, next);
 
   function edit(index: number, text: string) {
     onChange(lines.map((line, at) => (at === index ? { ...line, text } : line)));

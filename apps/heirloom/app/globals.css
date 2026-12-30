@@ -337,7 +337,8 @@ main:has(.keepsake) { max-width: 84rem; }
 .keepsake-document:focus-visible { outline: 2px solid var(--color-accent); outline-offset: var(--space-1); }
 .keepsake-title { margin: 0; font-size: 2em; font-weight: 500; line-height: 1.15; }
 .keepsake-meta { margin: var(--space-1) 0 0; color: var(--color-muted); font-style: italic; }
-.keepsake-typed h4 {
+.keepsake-typed h4,
+.keepsake-block-heading {
   margin: var(--space-2) 0 var(--space-1);
   color: var(--color-accent);
   font-size: 0.8em;
@@ -347,7 +348,19 @@ main:has(.keepsake) { max-width: 84rem; }
 .keepsake-typed ul,
 .keepsake-typed ol { margin: 0; padding-left: 1.25em; }
 .keepsake-typed li { margin-bottom: calc(var(--space-1) / 2); break-inside: avoid; }
-.keepsake-typed [data-empty="true"] > h4 { opacity: 0.55; }
+.keepsake-typed [data-empty="true"] > h4,
+.keepsake-typed [data-empty="true"] > .keepsake-block-heading { opacity: 0.55; }
+/* Sections: the document's parts in the order written. The label is the writer's own
+   heading, so it is shown as written: no capitals or spacing added. */
+.keepsake-section + .keepsake-section { margin-top: var(--space-2); }
+.keepsake-typed .keepsake-section-label {
+  margin: var(--space-2) 0 0;
+  color: var(--color-ink);
+  font-size: 1.15em;
+  font-weight: 600;
+  letter-spacing: normal;
+  text-transform: none;
+}
 .keepsake-typed p { margin: 0; }
 .keepsake-note p { font-style: italic; white-space: pre-line; }
 
@@ -436,13 +449,7 @@ main:has(.keepsake) { max-width: 84rem; }
 .edit-line-actions button:focus-visible,
 .edit-add:focus-visible { outline: 3px solid var(--color-ink); outline-offset: 2px; }
 .edit-line-actions button[aria-disabled="true"] { opacity: 0.4; cursor: not-allowed; }
-.edit-add { margin-top: calc(var(--space-1) / 2); padding: 0.1rem var(--space-1); opacity: 0; }
-.edit-list:hover .edit-add,
-.edit-list:focus-within .edit-add,
-.edit-list[data-empty="true"] .edit-add { opacity: 1; }
-@media (hover: none) {
-  .edit-add { opacity: 1; } /* touch screens have no hover to reveal it */
-}
+.edit-add { margin-top: calc(var(--space-1) / 2); padding: 0.1rem var(--space-1); } /* always visible: no hover needed */
 
 /* Classic cookbook: serif, centred title with a rule, original in a column beside the text */
 .keepsake-style-classic { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: start; }
@@ -458,14 +465,17 @@ main:has(.keepsake) { max-width: 84rem; }
 .keepsake-style-modern .zoom-region { max-height: 22rem; }
 .keepsake-style-modern .keepsake-title { font-weight: 700; letter-spacing: -0.02em; }
 .keepsake-style-modern .keepsake-meta { font-style: normal; }
-.keepsake-style-modern .keepsake-body {
+/* Side by side only where a section is short material followed by the main text
+   (ingredients, then method). Any other order stacks, so it reads as written. */
+.keepsake-style-modern .keepsake-section-blocks:has(> .keepsake-aside:first-child + .keepsake-main:last-child) {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
   gap: var(--space-3);
 }
-.keepsake-style-modern .keepsake-body > :only-child { grid-column: 1 / -1; }
-.keepsake-style-modern .keepsake-aside { padding-right: var(--space-2); border-right: 2px solid var(--color-accent); }
-.keepsake-style-modern .keepsake-aside:only-child { padding-right: 0; border-right: 0; }
+.keepsake-style-modern .keepsake-aside:first-child:has(+ .keepsake-main:last-child) {
+  padding-right: var(--space-2);
+  border-right: 2px solid var(--color-accent);
+}
 
 /* Original first: the handwriting large, the typed version smaller beside it */
 .keepsake-style-original-first { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; font-size: 0.95rem; }
@@ -476,8 +486,10 @@ main:has(.keepsake) { max-width: 84rem; }
 @media screen and (max-width: 44rem) {
   .keepsake-style-classic,
   .keepsake-style-original-first,
-  .keepsake-style-modern .keepsake-body { grid-template-columns: minmax(0, 1fr); }
-  .keepsake-style-modern .keepsake-aside { padding-right: 0; border-right: 0; }
+  .keepsake-style-modern .keepsake-section-blocks:has(> .keepsake-aside:first-child + .keepsake-main:last-child) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .keepsake-style-modern .keepsake-aside:first-child:has(+ .keepsake-main:last-child) { padding-right: 0; border-right: 0; }
   .keepsake-style-original-first .keepsake-typed { padding-left: 0; border-left: 0; }
 }
 
@@ -506,7 +518,8 @@ main:has(.keepsake) { max-width: 84rem; }
   .edit-list li { padding-right: 0; }
   .keepsake-typed [data-empty="true"] { display: none; }
   .keepsake-illegible { color: var(--color-muted); }
-  .keepsake-typed h4 { break-after: avoid; }
+  .keepsake-typed h4,
+  .keepsake-block-heading { break-after: avoid; }
   .keepsake-heading { break-after: avoid; }
   /* A short document stays on one sheet. When one is printed on its own, the rest are left out. */
   .keepsake-document { break-inside: avoid; }
