@@ -94,6 +94,12 @@ export type Template<Fields> = {
   // Set when one page may hold several of this document (e.g. three recipes on a card).
   // The core then asks for a list, in reading order; `schema`, `parse` and `fields`
   // still describe a single document.
+  // The template's own words that print on the keepsake (block headings, field headings),
+  // per language: { fr: { ingredients: "Ingrédients", notes: "Notes" } }. Keys are block
+  // kinds and field keys. The model reports the page's language in a `language` field
+  // (a two-letter code), which the template's schema must then ask for. A missing
+  // language or word falls back to "en", then to the spec's own heading or label.
+  words?: Record<string, Record<string, string>>;
   multiple?: {
     prompt: string;       // used instead of `prompt`: must say to return each document separately
     one: string;          // the noun the core uses for one document, e.g. "recipe"

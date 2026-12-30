@@ -9,8 +9,10 @@
 // 3. Nothing is fixed: sections and blocks can be added, moved up or down and removed.
 //    Removing one that holds text asks first. The tools are small buttons beside each
 //    heading: always in the tab order, visible when their section is hovered or has focus.
-// 4. An unlabeled section may come with a suggested label. It is an offer on screen
-//    only: used, it becomes the label, recorded as added, not as the writer's.
+// 4. An unlabeled section may come with a suggested label, shown as ghost text in the
+//    empty label (see editable-text.tsx). It is an offer on screen only: used, it
+//    becomes the label, recorded as added, not as the writer's.
+// 7. Labels and headings that are not the writer's can be blended in, like any added text.
 // 5. After every change, focus is put somewhere sensible and the change is announced.
 // 6. An empty label or heading, and a block with no lines, are faint on screen and not printed.
 import { useEffect, useRef } from "react";
@@ -68,7 +70,7 @@ function Tools({
 
 // A sections field of the template, placed by its layout: <Sections field="sections" />.
 export function FieldSections({ field }: { field: string }) {
-  const { values, fields, setField, announce } = useEditing();
+  const { values, fields, setField, announce, word } = useEditing();
   const wrapRef = useRef<HTMLDivElement>(null);
   // A selector for what should take focus once the change has rendered.
   const focusNext = useRef<string | null>(null);
@@ -149,7 +151,7 @@ export function FieldSections({ field }: { field: string }) {
     const block: ReviewBlock = {
       id: newId(),
       kind: blockSpec.kind,
-      heading: { text: blockSpec.heading, origin: "added" },
+      heading: { text: word(blockSpec.kind, blockSpec.heading), origin: "added" },
       lines: [line],
     };
     focusNext.current = `[data-line="${line.id}"] [data-control="input"]`;
@@ -198,6 +200,14 @@ export function FieldSections({ field }: { field: string }) {
                   onChange={(text) =>
                     changeSection(section.id, (current) => ({ ...current, label: { ...current.label, text } }))
                   }
+                  added={section.label.origin === "added"}
+                  blend={section.label.blend}
+                  onBlend={(blend) =>
+                    changeSection(section.id, (current) => ({ ...current, label: { ...current.label, blend } }))
+                  }
+                  suggestion={section.suggestion}
+                  onUseSuggestion={() => acceptSuggestion(section)}
+                  onDismissSuggestion={() => dismissSuggestion(section)}
                 />
               </h4>
               <Tools
@@ -208,18 +218,6 @@ export function FieldSections({ field }: { field: string }) {
                 onRemove={() => removeSection(index)}
               />
             </div>
-
-            {unlabeled && section.suggestion && (
-              <p className="section-suggestion screen-only">
-                Suggested label: <q>{section.suggestion}</q>{" "}
-                <button type="button" className="link-button" onClick={() => acceptSuggestion(section)}>
-                  Use it
-                </button>{" "}
-                <button type="button" className="link-button" onClick={() => dismissSuggestion(section)}>
-                  Dismiss
-                </button>
-              </p>
-            )}
 
             <div className="keepsake-section-blocks">
               {section.blocks.map((block, blockIndex) => {
@@ -243,6 +241,14 @@ export function FieldSections({ field }: { field: string }) {
                             changeBlock(section.id, block.id, (current) => ({
                               ...current,
                               heading: { ...current.heading, text },
+                            }))
+                          }
+                          added={block.heading.origin === "added"}
+                          blend={block.heading.blend}
+                          onBlend={(blend) =>
+                            changeBlock(section.id, block.id, (current) => ({
+                              ...current,
+                              heading: { ...current.heading, blend },
                             }))
                           }
                         />

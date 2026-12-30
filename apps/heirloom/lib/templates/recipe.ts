@@ -7,6 +7,7 @@ import type { BlockSpec, Template } from "./types";
 // put its method before its ingredients. `sections` keeps that exactly as written;
 // a plain recipe is one unlabeled section.
 export type RecipeFields = {
+  language: string; // the language the recipe is written in, e.g. "fr"
   title: string;
   servings?: string;
   sections: TranscribedSection[];
@@ -22,15 +23,16 @@ const RECIPE_BLOCKS: BlockSpec[] = [
 // The model's answer is untrusted: accept it only if it has exactly this shape.
 function parseRecipe(value: unknown): RecipeFields | null {
   if (typeof value !== "object" || value === null) return null;
-  const { title, servings, sections, notes } = value as Record<string, unknown>;
+  const { language, title, servings, sections, notes } = value as Record<string, unknown>;
 
-  if (typeof title !== "string") return null;
+  if (typeof language !== "string" || typeof title !== "string") return null;
   if (servings !== undefined && typeof servings !== "string") return null;
   if (notes !== undefined && typeof notes !== "string") return null;
   const parsedSections = parseSections(sections, RECIPE_BLOCKS);
   if (parsedSections === null) return null;
 
   return {
+    language,
     title,
     sections: parsedSections,
     ...(servings !== undefined && { servings }),
@@ -40,7 +42,8 @@ function parseRecipe(value: unknown): RecipeFields | null {
 
 // What to return for one recipe. Shared by the one-recipe and several-recipes prompts.
 const RECIPE_RULES =
-  "For each recipe return: title, servings (if shown), sections, notes (anything else that belongs to that recipe). " +
+  "For each recipe return: language (the language it is written in, as a two-letter code such as \"en\" or \"fr\"), " +
+  "title, servings (if shown), sections, notes (anything else that belongs to that recipe). " +
   "A recipe is written in one or more sections; a plain recipe is a single section. " +
   "Keep the sections and their order exactly as written. " +
   "A section label (for example a word like \"Pâte.\" or \"Icing:\" set apart above a part of the recipe) is a heading: " +
@@ -61,6 +64,7 @@ export const recipeTemplate: Template<RecipeFields> = {
   schema: {
     type: "object",
     properties: {
+      language: { type: "string", description: "The language the recipe is written in: a two-letter ISO 639-1 code, e.g. \"fr\"." },
       title: { type: "string" },
       servings: { type: "string", description: "Only if the page shows it." },
       sections: sectionsSchema(RECIPE_BLOCKS, {
@@ -73,7 +77,7 @@ export const recipeTemplate: Template<RecipeFields> = {
       }),
       notes: { type: "string", description: "Anything else written for this recipe." },
     },
-    required: ["title", "sections"],
+    required: ["language", "title", "sections"],
     additionalProperties: false,
   },
   parse: parseRecipe,
@@ -84,7 +88,12 @@ export const recipeTemplate: Template<RecipeFields> = {
     { key: "notes", label: "Notes", kind: "longText", optional: true },
   ],
   Layout: RecipeLayout,
-  empty: { title: "", sections: [] },
+  empty: { language: "en", title: "", sections: [] },
+  // The headings the template adds to the page, in the recipe's own language.
+  words: {
+    en: { ingredients: "Ingredients", method: "Method", notes: "Notes" },
+    fr: { ingredients: "Ingrédients", method: "Préparation", notes: "Notes" },
+  },
   multiple: {
     prompt:
       "This handwritten page may hold one recipe or several. Transcribe every recipe on it exactly as written, " +

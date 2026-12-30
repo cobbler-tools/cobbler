@@ -20,6 +20,8 @@ import {
   fieldIsEmpty,
   ILLEGIBLE,
   type ReviewDocument,
+  type Words,
+  wordFor,
 } from "../lib/review";
 import type { FieldSpec, Layout } from "../lib/templates/types";
 import { FieldList } from "./editable-list";
@@ -32,6 +34,7 @@ type KeepsakeScreenProps = {
   fields: FieldSpec[];
   documents: ReviewDocument[]; // everything found on the page, in reading order
   nouns: { one: string; many: string }; // what the template calls them, e.g. "recipe" / "recipes"
+  words?: Words; // the template's printed words, per language
   onChange: (documents: ReviewDocument[]) => void;
   imageUrl: string | null;
   imageName: string;
@@ -46,6 +49,7 @@ function DocumentSection({
   Layout,
   fields,
   document,
+  words,
   label,
   printSkipped,
   onDocument,
@@ -54,6 +58,7 @@ function DocumentSection({
   Layout: Layout;
   fields: FieldSpec[];
   document: ReviewDocument;
+  words?: Words;
   label?: string; // set when the page holds several, to tell them apart
   printSkipped: boolean; // another document is being printed on its own
   onDocument: (document: ReviewDocument) => void;
@@ -67,15 +72,24 @@ function DocumentSection({
       setField: (key, value) => onDocument({ ...document, values: { ...values, [key]: value } }),
       headings: document.headings,
       setHeading: (key, heading) => onDocument({ ...document, headings: { ...document.headings, [key]: heading } }),
+      word: (key, fallback) => wordFor(words, document.language, key, fallback),
+      unwritten: document.unwritten,
+      blended: document.blended,
+      setBlended: (key, blend) =>
+        onDocument({
+          ...document,
+          blended: blend ? [...document.blended, key] : document.blended.filter((other) => other !== key),
+        }),
       announce,
     }),
-    [document, values, fields, onDocument, announce],
+    [document, values, fields, words, onDocument, announce],
   );
   const isEmpty = (field: string) => fieldIsEmpty(values, field);
 
   return (
     <section
       className="keepsake-document"
+      lang={document.language || undefined}
       aria-label={label}
       tabIndex={-1}
       data-document={document.id}
@@ -93,6 +107,7 @@ export function KeepsakeScreen({
   fields,
   documents,
   nouns,
+  words,
   onChange,
   imageUrl,
   imageName,
@@ -106,6 +121,8 @@ export function KeepsakeScreen({
   const [announcement, setAnnouncement] = useState("");
   // The document being printed on its own, while the print dialog is open.
   const [printOnly, setPrintOnly] = useState<string | null>(null);
+  // Looks only: whether added text is shown in lighter ink, on screen and in print.
+  const [markAdditions, setMarkAdditions] = useState(true);
   const several = documents.length > 1;
   const illegibleCount = documents.reduce((count, document) => count + countIllegible(document.values), 0);
 
@@ -243,6 +260,21 @@ export function KeepsakeScreen({
           )}
         </p>
 
+        <p className="additions-option">
+          <label>
+            <input
+              type="checkbox"
+              checked={markAdditions}
+              onChange={(event) => setMarkAdditions(event.target.checked)}
+            />{" "}
+            Show my additions differently
+          </label>
+          <span className="picker-hint">
+            Anything that isn&apos;t the writer&apos;s own words, such as headings and lines you added, shows and prints
+            in lighter ink. To blend a single one in, use its ◐ button.
+          </span>
+        </p>
+
         <div className="picker-actions">
           <button type="button" className="cta" onClick={() => window.print()}>
             {several ? "Print or save the whole page as PDF" : "Print or save as PDF"}
@@ -258,7 +290,7 @@ export function KeepsakeScreen({
         {note && <p className="picker-hint">{note}</p>}
       </div>
 
-      <article ref={pageRef} className={`keepsake keepsake-style-${styleId}`} aria-label="Keepsake page">
+      <article ref={pageRef} className={`keepsake keepsake-style-${styleId}${markAdditions ? " keepsake-additions-marked" : ""}`} aria-label="Keepsake page">
         {/* Always rendered: the original handwriting is part of every keepsake. */}
         <figure className="keepsake-original">
           {imageUrl ? (
@@ -275,6 +307,7 @@ export function KeepsakeScreen({
               Layout={Layout}
               fields={fields}
               document={document}
+              words={words}
               label={several ? nameOf(document) : undefined}
               printSkipped={printOnly !== null && printOnly !== document.id}
               onDocument={(changed) =>

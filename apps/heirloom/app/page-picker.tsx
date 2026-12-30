@@ -199,7 +199,12 @@ export function PagePicker({ templateId, signedInAs }: PagePickerProps) {
           ? (data.documents as unknown[])
           : [];
       // Nothing is stored yet, so the page gets its id here; every document found on it carries it.
-      const documents = toReviewDocuments(fields, found.length > 0 ? found : [null], crypto.randomUUID());
+      const documents = toReviewDocuments(
+        fields,
+        found.length > 0 ? found : [null],
+        crypto.randomUUID(),
+        template?.words,
+      );
       setReview(documents);
       setEdited(false);
       setFreeLeft(left);
@@ -307,6 +312,7 @@ export function PagePicker({ templateId, signedInAs }: PagePickerProps) {
           fields={fields}
           documents={review}
           nouns={nouns}
+          words={template.words}
           onChange={(documents) => {
             setReview(documents);
             setEdited(true);

@@ -13,7 +13,7 @@
 // the sections editor uses it for each block's lines.
 import { useEffect, useRef } from "react";
 import { asLines, newLine, type ReviewLine } from "../lib/review";
-import { EditableText, useEditing } from "./editable-text";
+import { BlendToggle, EditableText, useEditing } from "./editable-text";
 
 type FocusTarget = { lineId?: string; control: "input" | "up" | "down" | "add"; atEnd?: boolean };
 
@@ -132,8 +132,17 @@ export function EditableLines({ lines, onChange, itemLabel: item, multiline = fa
                 placeholder={`Add ${itemLower}`}
                 onChange={(text) => edit(index, text)}
                 onKeyDown={(event) => handleKeyDown(index, event)}
+                added={line.origin === "added"}
+                blend={line.blend}
               />
               <span className="edit-line-actions screen-only">
+                {line.origin === "added" && line.text !== "" && (
+                  <BlendToggle
+                    name={name}
+                    blend={line.blend === true}
+                    onBlend={(blend) => onChange(lines.map((other, at) => (at === index ? { ...other, blend } : other)))}
+                  />
+                )}
                 <button
                   type="button"
                   data-control="up"

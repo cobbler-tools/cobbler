@@ -12,9 +12,15 @@
 //    and [illegible] is flagged beside the text instead of inside it.
 // 4. FieldText is what a template's layout places: it reads the field's value and
 //    label from the editing context the keepsake screen provides.
+// 6. Added text (the visitor's, or a heading the template supplied) is marked data-added,
+//    which the keepsake shows in lighter ink. Its "blend in" toggle shows it like the
+//    writer's text instead; that changes the look only, never the record of who wrote it.
+// 7. An empty text can carry a suggestion, shown in it as faint ghost text (screen only).
+//    Enter or the ✓ button uses it, typing replaces it, Escape dismisses it. Tab is left
+//    alone, so moving through the page by keyboard never accepts one by accident.
 // 5. FieldHeading is the heading a layout puts above a field (e.g. "Notes"). It is the
 //    template's word, not the writer's, so the visitor can change it or clear it.
-import { createContext, useContext } from "react";
+import { createContext, useContext, useId } from "react";
 import { IllegibleText } from "../lib/illegible-text";
 import { hasIllegible, type ReviewLabel, type ReviewValue, type ReviewValues } from "../lib/review";
 import type { FieldSpec } from "../lib/templates/types";
@@ -27,6 +33,10 @@ export type Editing = {
   setField: (key: string, value: ReviewValue) => void;
   headings: Record<string, ReviewLabel>; // field headings the visitor has changed, by field key
   setHeading: (key: string, heading: ReviewLabel) => void;
+  word: (key: string, fallback: string) => string; // the template's printed word, in the document's language
+  unwritten: string[]; // single text fields the writer left blank: text in them is added
+  blended: string[]; // of those, the ones shown like the writer's text
+  setBlended: (key: string, blend: boolean) => void;
   announce: (message: string) => void;
 };
 
@@ -45,16 +55,61 @@ type EditableTextProps = {
   multiline?: boolean; // Enter makes a new line; otherwise Enter is left to onKeyDown
   placeholder?: string; // shown on screen only, while empty
   onKeyDown?: (event: React.KeyboardEvent<HTMLTextAreaElement>) => void;
+  added?: boolean; // not the writer's words: shown in lighter ink unless blended
+  blend?: boolean; // an added text shown like the writer's
+  onBlend?: (blend: boolean) => void; // if given, the blend toggle sits beside the text
+  suggestion?: string; // offered while the text is empty
+  onUseSuggestion?: () => void;
+  onDismissSuggestion?: () => void;
 };
 
-export function EditableText({ label, value, onChange, multiline, placeholder, onKeyDown }: EditableTextProps) {
+// Shows an added text like the writer's, or differently again. Looks only.
+export function BlendToggle({ name, blend, onBlend }: { name: string; blend: boolean; onBlend: (blend: boolean) => void }) {
+  return (
+    <button
+      type="button"
+      className="edit-blend screen-only"
+      data-control="blend"
+      aria-pressed={blend}
+      aria-label={`Blend ${name} in with the writer's text`}
+      title={blend ? "Blended in. Press to show it as added again." : "Blend in with the writer's text"}
+      onClick={() => onBlend(!blend)}
+    >
+      ◐
+    </button>
+  );
+}
+
+export function EditableText({
+  label,
+  value,
+  onChange,
+  multiline,
+  placeholder,
+  onKeyDown,
+  added,
+  blend,
+  onBlend,
+  suggestion,
+  onUseSuggestion,
+  onDismissSuggestion,
+}: EditableTextProps) {
+  const hintId = useId();
   const flagged = hasIllegible(value);
   const empty = value === "";
+  const offered = empty && suggestion ? suggestion : null;
+  const showsAdded = added === true && !empty;
 
   return (
-    <span className={INLINE_HIGHLIGHT ? "edit" : "edit edit-plain"} data-empty={empty ? "true" : undefined}>
+    <span
+      className={INLINE_HIGHLIGHT ? "edit" : "edit edit-plain"}
+      data-empty={empty ? "true" : undefined}
+      data-added={showsAdded && !blend ? "true" : undefined}
+    >
       <span className="edit-display" aria-hidden="true">
-        {empty ? (
+        {offered ? (
+          <span className="edit-ghost screen-only">{offered}</span>
+        ) : empty ? (
           <span className="edit-placeholder screen-only">{placeholder ?? ""}</span>
         ) : (
           <IllegibleText text={value} />
@@ -66,17 +121,49 @@ export function EditableText({ label, value, onChange, multiline, placeholder, o
         className="edit-input"
         rows={1}
         aria-label={label}
+        aria-describedby={offered ? hintId : undefined}
         value={value}
         data-control="input"
         data-illegible={flagged ? "true" : undefined}
         spellCheck
         onChange={(event) => onChange(multiline ? event.target.value : event.target.value.replace(/\n/g, " "))}
         onKeyDown={(event) => {
+          if (offered && event.key === "Enter") {
+            event.preventDefault();
+            onUseSuggestion?.();
+            return;
+          }
+          if (offered && event.key === "Escape") {
+            event.preventDefault();
+            onDismissSuggestion?.();
+            return;
+          }
           onKeyDown?.(event);
           // A single-line field: Enter does nothing unless the caller used it (lists add a line).
           if (!multiline && event.key === "Enter" && !event.defaultPrevented) event.preventDefault();
         }}
       />
+      {offered && (
+        <span className="edit-extra screen-only">
+          <span id={hintId} className="visually-hidden">
+            Suggested: {offered}. Press Enter to use it, or Escape to dismiss it.
+          </span>
+          <button
+            type="button"
+            className="edit-accept"
+            aria-label={`Use the suggestion: ${offered}`}
+            title="Use this suggestion (Enter)"
+            onClick={onUseSuggestion}
+          >
+            ✓
+          </button>
+        </span>
+      )}
+      {showsAdded && onBlend && (
+        <span className="edit-extra screen-only">
+          <BlendToggle name={label.toLowerCase()} blend={blend === true} onBlend={onBlend} />
+        </span>
+      )}
       {!INLINE_HIGHLIGHT && flagged && <span className="edit-flag screen-only">Needs a look</span>}
     </span>
   );
@@ -84,10 +171,11 @@ export function EditableText({ label, value, onChange, multiline, placeholder, o
 
 // A single text field of the template, placed by its layout: <Text field="title" />.
 export function FieldText({ field }: { field: string }) {
-  const { values, fields, setField } = useEditing();
+  const { values, fields, setField, unwritten, blended, setBlended } = useEditing();
   const spec = fields.find((candidate) => candidate.key === field);
   const value = values[field];
-  if (!spec || spec.kind === "list") return null; // the layout named a field the template doesn't have
+  if (!spec || (spec.kind !== "text" && spec.kind !== "longText")) return null; // not a text field of the template
+  const added = unwritten.includes(field); // the writer left it blank, so this text is the visitor's
 
   return (
     <EditableText
@@ -96,6 +184,9 @@ export function FieldText({ field }: { field: string }) {
       multiline={spec.kind === "longText"}
       placeholder={`Add ${spec.label.toLowerCase()}`}
       onChange={(text) => setField(field, text)}
+      added={added}
+      blend={blended.includes(field)}
+      onBlend={(blend) => setBlended(field, blend)}
     />
   );
 }
@@ -103,10 +194,11 @@ export function FieldText({ field }: { field: string }) {
 // The heading above a field, placed by the layout: <h4><Heading field="notes" /></h4>.
 // Cleared, it is not printed.
 export function FieldHeading({ field }: { field: string }) {
-  const { fields, headings, setHeading } = useEditing();
+  const { fields, headings, setHeading, word } = useEditing();
   const spec = fields.find((candidate) => candidate.key === field);
   if (!spec) return null; // the layout named a field the template doesn't have
-  const heading = headings[field] ?? { text: spec.label, origin: "added" as const };
+  // The template's word, in the document's language, until the visitor changes it.
+  const heading: ReviewLabel = headings[field] ?? { text: word(field, spec.label), origin: "added" };
 
   return (
     <EditableText
@@ -114,6 +206,9 @@ export function FieldHeading({ field }: { field: string }) {
       value={heading.text}
       placeholder="Add a heading"
       onChange={(text) => setHeading(field, { ...heading, text })}
+      added={heading.origin === "added"}
+      blend={heading.blend}
+      onBlend={(blend) => setHeading(field, { ...heading, blend })}
     />
   );
 }

@@ -357,7 +357,6 @@ main:has(.keepsake) { max-width: 84rem; }
 .keepsake-block-head { display: flex; align-items: baseline; gap: var(--space-1); }
 .keepsake-section-head > :first-child,
 .keepsake-block-head > :first-child { flex: 1; min-width: 0; }
-.section-suggestion { margin: 0; color: var(--color-muted); font: 0.8rem var(--font-ui); }
 .keepsake-typed .keepsake-section-label {
   margin: var(--space-2) 0 0;
   color: var(--color-ink);
@@ -380,7 +379,21 @@ main:has(.keepsake) { max-width: 84rem; }
 
 /* Text edited in place: a display layer over a textarea, in one grid cell.
    Both layers must wrap identically, so they share every text property. */
-.edit { display: grid; position: relative; min-width: 0; }
+.edit { display: grid; grid-template-columns: minmax(0, 1fr) auto; position: relative; min-width: 0; }
+/* Small buttons beside a text: use its suggestion, or blend an added text in */
+.edit-extra { grid-area: 1 / 2; align-self: start; display: flex; margin-left: calc(var(--space-1) / 2); }
+.edit-extra:has(.edit-blend) { opacity: 0; }
+.edit:hover > .edit-extra,
+.edit:focus-within > .edit-extra { opacity: 1; }
+/* A suggestion for an empty text: ghost text, never printed */
+.edit-ghost { color: var(--color-muted); font-style: italic; opacity: 0.6; }
+/* Added text (not the writer's words): lighter ink, on screen and in print, while
+   "Show my additions differently" is on. Colour only, so the two text layers still line up. */
+.keepsake-additions-marked [data-added="true"] { color: var(--color-muted); }
+.picker .additions-option label { display: inline; font-weight: 600; }
+.additions-option .picker-hint { display: block; font-size: 0.85rem; }
+.additions-option input { accent-color: var(--color-accent); }
+.additions-option input:focus-visible { outline: 3px solid var(--color-ink); outline-offset: 2px; }
 .edit-display,
 .edit-input {
   grid-area: 1 / 1;
@@ -452,7 +465,10 @@ main:has(.keepsake) { max-width: 84rem; }
 .keepsake-section-head:focus-within > .edit-tools,
 .keepsake-block:hover > .keepsake-block-head > .edit-tools,
 .keepsake-block:focus-within > .keepsake-block-head > .edit-tools { opacity: 1; }
+.edit-list li:has(.edit-blend) { padding-right: 7rem; } /* room for a fourth button */
+.edit-blend[aria-pressed="true"] { background: var(--color-accent); color: var(--color-on-accent); }
 .edit-line-actions button,
+.edit-extra button,
 .edit-tools button {
   width: 1.6rem;
   height: 1.6rem;
@@ -466,6 +482,7 @@ main:has(.keepsake) { max-width: 84rem; }
   cursor: pointer;
 }
 .edit-line-actions button:focus-visible,
+.edit-extra button:focus-visible,
 .edit-tools button:focus-visible,
 .edit-add:focus-visible { outline: 3px solid var(--color-ink); outline-offset: 2px; }
 .edit-line-actions button[aria-disabled="true"],
@@ -492,7 +509,8 @@ main:has(.keepsake) { max-width: 84rem; }
 .edit-add-row { display: flex; flex-wrap: wrap; gap: var(--space-1); }
 .edit-add-section { margin-top: var(--space-1); }
 @media (hover: none) {
-  .edit-tools { opacity: 0.6; } /* touch screens have no hover to reveal them */
+  .edit-tools,
+  .edit-extra:has(.edit-blend) { opacity: 0.6; } /* touch screens have no hover to reveal them */
 }
 
 /* Classic cookbook: serif, centred title with a rule, original in a column beside the text */

@@ -8,10 +8,27 @@ import type { BlockSpec, FieldSpec } from "./templates/types";
 export type Origin = "written" | "added";
 
 // One line of a list field or of a block. The id stays with the line while lines are reordered.
-export type ReviewLine = { id: string; text: string; origin: Origin };
+// `blend` is only about looks: an added piece the visitor chose to show like the
+// writer's text. It never changes `origin`.
+export type ReviewLine = { id: string; text: string; origin: Origin; blend?: boolean };
 
 // A heading: a section's label or a block's heading.
-export type ReviewLabel = { text: string; origin: Origin };
+export type ReviewLabel = { text: string; origin: Origin; blend?: boolean };
+
+// The template's printed words per language (see `words` in lib/templates/types.ts).
+export type Words = Record<string, Record<string, string>>;
+
+// The template's word for a block kind or field key in this language: falls back to
+// English, then to the spec's own heading or label.
+export function wordFor(words: Words | undefined, language: string, key: string, fallback: string): string {
+  return words?.[language]?.[key] ?? words?.en?.[key] ?? fallback;
+}
+
+// "fr-CA", "FR" → "fr". "" if the answer has no usable language.
+function readLanguage(fields: unknown): string {
+  const raw = typeof fields === "object" && fields !== null ? (fields as Record<string, unknown>).language : undefined;
+  return typeof raw === "string" ? raw.trim().toLowerCase().split(/[-_]/)[0] : "";
+}
 
 // A "sections" field: the document's parts in the order written. Each section has
 // its label ("" if the writer gave none) and its blocks of lines in the order they appear.
@@ -35,7 +52,12 @@ export type ReviewDocument = {
     pageId: string;   // the transcribed page it was found on
     position: number; // its place on that page in reading order, from 1
   };
+  language: string; // the language it is written in, e.g. "fr"; "" if unknown
   values: ReviewValues;
+  // Single text fields the writer left blank: whatever is typed into one is the visitor's (added).
+  unwritten: string[];
+  // Of those, the ones the visitor chose to show like the writer's text. Looks only.
+  blended: string[];
   // Headings the layout puts above fields (e.g. "Notes"), once the visitor has changed
   // or cleared them, by field key. Until then the template's own word is used.
   headings: Record<string, ReviewLabel>;
@@ -75,7 +97,7 @@ function writtenLines(raw: unknown): ReviewLine[] {
 // Sections from the server's answer (shape: lib/templates/sections.ts). Blocks of a
 // kind the template doesn't have are left out. Block headings are the template's
 // words, so they start as "added".
-function toReviewSections(blocks: BlockSpec[], raw: unknown): ReviewSection[] {
+function toReviewSections(blocks: BlockSpec[], raw: unknown, word: WordLookup): ReviewSection[] {
   if (!Array.isArray(raw)) return [];
   const sections: ReviewSection[] = [];
 
@@ -93,7 +115,7 @@ function toReviewSections(blocks: BlockSpec[], raw: unknown): ReviewSection[] {
       reviewBlocks.push({
         id: newId(),
         kind: spec.kind,
-        heading: { text: spec.heading, origin: "added" },
+        heading: { text: word(spec.kind, spec.heading), origin: "added" },
         lines: writtenLines(lines),
       });
     }
@@ -111,7 +133,14 @@ function toReviewSections(blocks: BlockSpec[], raw: unknown): ReviewSection[] {
 
 // Build the editable values from the server's answer. The answer is untrusted
 // here too: anything missing or of the wrong type becomes empty.
-export function toReviewValues(specs: FieldSpec[], fields: unknown): ReviewValues {
+// `word` gives the template's printed words in the document's language.
+export type WordLookup = (key: string, fallback: string) => string;
+
+export function toReviewValues(
+  specs: FieldSpec[],
+  fields: unknown,
+  word: WordLookup = (_key, fallback) => fallback,
+): ReviewValues {
   const source: Record<string, unknown> =
     typeof fields === "object" && fields !== null ? (fields as Record<string, unknown>) : {};
   const values: ReviewValues = {};
@@ -121,7 +150,7 @@ export function toReviewValues(specs: FieldSpec[], fields: unknown): ReviewValue
     if (spec.kind === "list") {
       values[spec.key] = writtenLines(raw);
     } else if (spec.kind === "sections") {
-      values[spec.key] = toReviewSections(spec.blocks, raw);
+      values[spec.key] = toReviewSections(spec.blocks, raw, word);
     } else {
       values[spec.key] = typeof raw === "string" ? raw : "";
     }
@@ -130,12 +159,24 @@ export function toReviewValues(specs: FieldSpec[], fields: unknown): ReviewValue
 }
 
 // One record per document the server found on the page, in reading order.
-export function toReviewDocuments(specs: FieldSpec[], documents: unknown[], pageId: string): ReviewDocument[] {
+export function toReviewDocuments(
+  specs: FieldSpec[],
+  documents: unknown[],
+  pageId: string,
+  words?: Words,
+): ReviewDocument[] {
   return documents.map((fields, index) => {
+    const language = readLanguage(fields);
+    const values = toReviewValues(specs, fields, (key, fallback) => wordFor(words, language, key, fallback));
     return {
       id: newId(),
       source: { pageId, position: index + 1 },
-      values: toReviewValues(specs, fields),
+      language,
+      values,
+      unwritten: specs
+        .filter((spec) => (spec.kind === "text" || spec.kind === "longText") && fieldText(values, spec.key) === "")
+        .map((spec) => spec.key),
+      blended: [],
       headings: {},
     };
   });
