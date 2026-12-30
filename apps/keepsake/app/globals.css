@@ -7,6 +7,9 @@
   --color-flag: #fbe8b0;
   --font-body: Georgia, "Times New Roman", serif;
   --font-ui: system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* Keepsake page only. --font-garamond and --font-inter are set by next/font in layout.tsx. */
+  --font-keepsake-serif: var(--font-garamond), var(--font-body);
+  --font-keepsake-sans: var(--font-inter), var(--font-ui);
   --space-1: 0.5rem;
   --space-2: 1rem;
   --space-3: 2rem;
@@ -124,7 +127,8 @@ h1 { font-size: 2.25rem; margin: 0 0 var(--space-1); }
 .gate input:focus-visible { outline: 3px solid var(--color-ink); outline-offset: 2px; }
 
 /* Review: original page beside the editable transcription */
-main:has(.review) { max-width: 84rem; } /* room for two columns, only while reviewing */
+main:has(.review) { max-width: 84rem; }
+main:has(.keepsake) { max-width: 64rem; } /* room for two columns, only while reviewing */
 
 .review { margin-top: var(--space-2); }
 .review h3 { margin: 0 0 var(--space-1); font-family: var(--font-body); }
@@ -228,4 +232,130 @@ main:has(.review) { max-width: 84rem; } /* room for two columns, only while revi
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+/* Keepsake page: the original handwriting beside or above the typed version.
+   The core owns this frame and the three styles; templates supply only the typed content. */
+.keepsake-styles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-2);
+  border: 1px solid var(--color-muted);
+  border-radius: var(--radius);
+}
+.keepsake-styles legend { padding: 0 var(--space-1); font-weight: 600; }
+.keepsake-styles label { display: flex; align-items: flex-start; gap: var(--space-1); font-weight: 400; cursor: pointer; }
+.keepsake-styles label strong { display: block; }
+.keepsake-styles input { margin-top: 0.3rem; accent-color: var(--color-accent); }
+.keepsake-styles input:focus-visible { outline: 3px solid var(--color-ink); outline-offset: 2px; }
+.keepsake-screen h2:focus-visible,
+.review h2:focus-visible { outline: 3px solid var(--color-ink); outline-offset: 2px; }
+
+.keepsake {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--color-muted);
+  border-radius: var(--radius);
+  font-family: var(--font-keepsake-serif);
+  font-size: 1.125rem;
+  line-height: 1.45;
+}
+.keepsake-original { margin: 0; }
+.keepsake-original img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--color-muted);
+  border-radius: var(--radius);
+}
+.keepsake-original figcaption {
+  margin-top: var(--space-1);
+  color: var(--color-muted);
+  font-size: 0.85em;
+  font-style: italic;
+  text-align: center;
+}
+.keepsake-typed { min-width: 0; overflow-wrap: anywhere; }
+.keepsake-title { margin: 0; font-size: 2em; font-weight: 500; line-height: 1.15; }
+.keepsake-meta { margin: var(--space-1) 0 0; color: var(--color-muted); font-style: italic; }
+.keepsake-typed h4 {
+  margin: var(--space-2) 0 var(--space-1);
+  color: var(--color-accent);
+  font-size: 0.8em;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.keepsake-typed ul,
+.keepsake-typed ol { margin: 0; padding-left: 1.25em; }
+.keepsake-typed li { margin-bottom: calc(var(--space-1) / 2); break-inside: avoid; }
+.keepsake-typed p { margin: 0; }
+.keepsake-note p { font-style: italic; white-space: pre-line; }
+
+/* [illegible] left in by the visitor: still readable, but quiet */
+.keepsake-illegible {
+  color: var(--color-muted);
+  font-style: italic;
+  text-decoration: underline dotted;
+  text-underline-offset: 0.2em;
+}
+
+/* Classic cookbook: serif, centred title with a rule, original in a column beside the text */
+.keepsake-style-classic { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: start; }
+.keepsake-style-classic .keepsake-heading {
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--color-accent);
+  text-align: center;
+}
+.keepsake-style-classic .keepsake-aside ul { list-style: none; padding-left: 0; }
+
+/* Modern card: sans-serif, bold title, original across the top, short material in a side column */
+.keepsake-style-modern { font-family: var(--font-keepsake-sans); font-size: 1rem; }
+.keepsake-style-modern .keepsake-original img { max-height: 22rem; object-fit: contain; }
+.keepsake-style-modern .keepsake-title { font-weight: 700; letter-spacing: -0.02em; }
+.keepsake-style-modern .keepsake-meta { font-style: normal; }
+.keepsake-style-modern .keepsake-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: var(--space-3);
+}
+.keepsake-style-modern .keepsake-body > :only-child { grid-column: 1 / -1; }
+.keepsake-style-modern .keepsake-aside { padding-right: var(--space-2); border-right: 2px solid var(--color-accent); }
+.keepsake-style-modern .keepsake-aside:only-child { padding-right: 0; border-right: 0; }
+
+/* Original first: the handwriting large, the typed version smaller beside it */
+.keepsake-style-original-first { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; font-size: 0.95rem; }
+.keepsake-style-original-first .keepsake-title { font-size: 1.6em; font-style: italic; }
+.keepsake-style-original-first .keepsake-typed { padding-left: var(--space-2); border-left: 1px solid var(--color-muted); }
+
+/* Narrow screens: the original goes above the typed version */
+@media screen and (max-width: 44rem) {
+  .keepsake-style-classic,
+  .keepsake-style-original-first,
+  .keepsake-style-modern .keepsake-body { grid-template-columns: minmax(0, 1fr); }
+  .keepsake-style-modern .keepsake-aside { padding-right: 0; border-right: 0; }
+  .keepsake-style-original-first .keepsake-typed { padding-left: 0; border-left: 0; }
+}
+
+/* Export by printing: only the keepsake page, on whatever paper the print dialog picks.
+   No paper size is set here, so Letter and A4 both work; widths are relative. */
+@page { margin: 15mm; }
+
+@media print {
+  .screen-only { display: none !important; }
+  body { background: none; }
+  main,
+  main:has(.keepsake) { max-width: none; padding: 0; }
+  .picker { margin-top: 0; }
+  .keepsake { margin-top: 0; padding: 0; border: 0; gap: var(--space-2); font-size: 11pt; }
+  .keepsake-style-modern { font-size: 10pt; }
+  .keepsake-style-original-first { font-size: 9.5pt; }
+  .keepsake-original { break-inside: avoid; }
+  .keepsake-original img { max-height: 60vh; object-fit: contain; object-position: top; }
+  .keepsake-style-modern .keepsake-original img { max-height: 30vh; }
+  .keepsake-typed h4 { break-after: avoid; }
+  .keepsake-heading { break-after: avoid; }
 }

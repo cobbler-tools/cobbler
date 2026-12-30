@@ -1,7 +1,9 @@
 // Email gate, step one: ask for a sign-in code.
 // 1. Read and normalise the email address.
-// 2. Rate-limit per address, per network and in total, then email a fresh code.
-// 3. Answer the same way for every address, so the route reveals nothing about who has signed in before.
+// 2. Refuse addresses that are not on the private-test allow-list, before any database or email work.
+// 3. Rate-limit per address, per network and in total, then email a fresh code.
+// 4. Answer the same way for every allowed address, so the route reveals nothing about who has signed in before.
+import { isAllowedEmail, NOT_ALLOWED_MESSAGE } from "../../../../lib/allowed-emails";
 import { normaliseEmail, requestCode } from "../../../../lib/email-codes";
 import { visitorId } from "../../../../lib/free-pages";
 import { fail, readJsonObject } from "../../../../lib/respond";
@@ -12,6 +14,7 @@ export async function POST(request: Request) {
   const body = await readJsonObject(request);
   const email = normaliseEmail(body?.email);
   if (!email) return fail(400, "Enter a valid email address.");
+  if (!isAllowedEmail(email)) return fail(403, NOT_ALLOWED_MESSAGE);
 
   const result = await requestCode(email, visitorId(request));
   if (!result.ok) {

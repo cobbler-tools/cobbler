@@ -11,19 +11,20 @@ export default async function Home() {
 
   return (
     <main>
-      <h1>Take it to the cobbler.</h1>
-      <p className="tagline">Precious handwritten pages in, book-worthy keepsakes out. Recipes first, letters and journals next.</p>
+      {/* screen-only: left out when a keepsake page is printed */}
+      <h1 className="screen-only">Take it to the cobbler.</h1>
+      <p className="tagline screen-only">Precious handwritten pages in, book-worthy keepsakes out. Recipes first, letters and journals next.</p>
 
-      <h2>How it works</h2>
-      <ol className="steps">
+      <h2 className="screen-only">How it works</h2>
+      <ol className="steps screen-only">
         <li>Upload a photo or scan of the handwritten page.</li>
         <li>The cobbler reads the handwriting.</li>
         <li>You check it beside the original and fix anything it got wrong.</li>
-        <li>Pick a layout and download it for the web or for print.</li>
+        <li>Pick a layout and print it or save it as a PDF.</li>
       </ol>
 
       {/* Only one template exists so far; choosing between them comes later. */}
-      <PagePicker templateId={templates[0].id} fields={templates[0].fields} signedInAs={signedInAs} />
+      <PagePicker templateId={templates[0].id} signedInAs={signedInAs} />
     </main>
   );
 }

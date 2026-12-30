@@ -37,7 +37,10 @@
       "Bash(curl *)",
       "Bash(wget *)",
       "Bash(pnpm --filter keepsake typecheck)",
-      "Bash(pnpm --filter keepsake build)"
+      "Bash(pnpm --filter keepsake build)",
+      "Bash(*cf:deploy*)",
+      "Bash(*wrangler deploy*)",
+      "Bash(*wrangler secret*)"
     ]
   },
   "hooks": {

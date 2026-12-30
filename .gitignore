@@ -12,6 +12,12 @@ next-env.d.ts
 .env.*.local
 !.env.example
 
+# cloudflare build output and local secrets
+.open-next/
+.wrangler/
+.dev.vars
+.dev.vars.*
+
 # private originals (never commit real family recipes)
 private/
 

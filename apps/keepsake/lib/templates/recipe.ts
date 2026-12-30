@@ -1,3 +1,4 @@
+import { RecipeLayout } from "./recipe-layout";
 import type { Template } from "./types";
 
 // Fields the vision model returns for a handwritten recipe card.
@@ -60,5 +61,6 @@ export const recipeTemplate: Template<RecipeFields> = {
     { key: "steps", label: "Steps", kind: "list", itemLabel: "Step", multiline: true },
     { key: "notes", label: "Notes", kind: "longText", optional: true },
   ],
+  Layout: RecipeLayout,
   empty: { title: "", ingredients: [], steps: [] },
 };

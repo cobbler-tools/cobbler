@@ -8,14 +8,18 @@
 // 5. Signed-in visitors get "Transcribe", which posts the page to /api/transcribe and then
 //    opens the review screen. Everyone else gets the email gate in its place.
 // 6b. While a transcription runs or a review is open, warn before the tab is refreshed or closed.
+// 6c. From review, "Make the keepsake page" opens the layout and export screen; "Back to review"
+//     returns with the same edits, because the values live here.
 // 6. "Remove" cancels any request, clears everything and returns focus to the input.
 // 7. Announce errors (role="alert") and progress (aria-live).
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { readError } from "../lib/read-error";
-import { toReviewValues, type ReviewValues } from "../lib/review";
-import type { FieldSpec } from "../lib/templates/types";
+import { DEFAULT_KEEPSAKE_STYLE, type KeepsakeStyleId } from "../lib/keepsake-styles";
+import { fieldText, toReviewValues, type ReviewValues } from "../lib/review";
+import { getTemplate } from "../lib/templates";
 import { EmailGate } from "./email-gate";
+import { KeepsakeScreen } from "./keepsake-screen";
 import { ReviewScreen } from "./review-screen";
 import {
   ACCEPTED_PAGE_EXTENSIONS,
@@ -45,12 +49,13 @@ function freePagesText(left: number): string {
 }
 
 type PagePickerProps = {
-  templateId: string;
-  fields: FieldSpec[]; // the template's field description, for the review screen
+  templateId: string; // looked up in the template registry for its fields and layout
   signedInAs: string | null; // the visitor's verified email, if they are signed in
 };
 
-export function PagePicker({ templateId, fields, signedInAs }: PagePickerProps) {
+export function PagePicker({ templateId, signedInAs }: PagePickerProps) {
+  const template = getTemplate(templateId);
+  const fields = template?.fields ?? [];
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
   const requestRef = useRef<AbortController | null>(null);
@@ -64,6 +69,10 @@ export function PagePicker({ templateId, fields, signedInAs }: PagePickerProps) 
   // screen, so the next pipeline step (layout) can read them.
   const [review, setReview] = useState<ReviewValues | null>(null);
   const [edited, setEdited] = useState(false);
+  // Which screen shows the reviewed values, and the page style last chosen.
+  const [stage, setStage] = useState<"review" | "keepsake">("review");
+  const [returnedToReview, setReturnedToReview] = useState(false);
+  const [styleId, setStyleId] = useState<KeepsakeStyleId>(DEFAULT_KEEPSAKE_STYLE);
   const [freeLeft, setFreeLeft] = useState<number | null>(null);
   const focusInputNext = useRef(false);
 
@@ -112,6 +121,8 @@ export function PagePicker({ templateId, fields, signedInAs }: PagePickerProps) 
     setTranscribing(false);
     setReview(null);
     setEdited(false);
+    setStage("review");
+    setReturnedToReview(false);
     setFreeLeft(null);
   }
 
@@ -222,10 +233,12 @@ export function PagePicker({ templateId, fields, signedInAs }: PagePickerProps) 
 
   return (
     <section className="picker" aria-labelledby="picker-heading">
-      <h2 id="picker-heading">Upload a page</h2>
+      <h2 id="picker-heading" className="screen-only">
+        Upload a page
+      </h2>
 
       {signedInAs && (
-        <p className="picker-account">
+        <p className="picker-account screen-only">
           Signed in as {signedInAs}.{" "}
           <button type="button" className="link-button" onClick={handleSignOut}>
             Sign out
@@ -250,7 +263,7 @@ export function PagePicker({ templateId, fields, signedInAs }: PagePickerProps) 
       </div>
 
       {error && (
-        <p className="picker-error" role="alert">
+        <p className="picker-error screen-only" role="alert">
           {error}
         </p>
       )}
@@ -288,7 +301,7 @@ export function PagePicker({ templateId, fields, signedInAs }: PagePickerProps) 
       {/* Free transcription needs a verified email. The chosen page stays selected while signing in. */}
       {file && !review && !signedInAs && <EmailGate onSignedIn={() => router.refresh()} />}
 
-      {file && review && (
+      {file && review && stage === "review" && (
         <ReviewScreen
           fields={fields}
           values={review}
@@ -300,6 +313,25 @@ export function PagePicker({ templateId, fields, signedInAs }: PagePickerProps) 
           imageName={file.name}
           note={freeLeft === null ? undefined : freePagesText(freeLeft)}
           onChooseAnother={handleRemove}
+          onMakeKeepsake={template ? () => setStage("keepsake") : undefined}
+          focusOnOpen={returnedToReview}
+        />
+      )}
+
+      {file && review && template && stage === "keepsake" && (
+        <KeepsakeScreen
+          Layout={template.Layout}
+          values={review}
+          // The first single-line field is the page's name (for a recipe, its title).
+          title={fieldText(review, fields.find((spec) => spec.kind === "text")?.key ?? "")}
+          imageUrl={previewFailed ? null : previewUrl}
+          imageName={file.name}
+          styleId={styleId}
+          onStyleChange={setStyleId}
+          onBack={() => {
+            setReturnedToReview(true);
+            setStage("review");
+          }}
         />
       )}
     </section>

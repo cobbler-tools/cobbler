@@ -32,9 +32,12 @@ function ipv6Network(address: string): string {
 // The network address a request came from, hashed. A weak identity (shared
 // addresses, VPNs, spoofable headers when not behind a trusted proxy), so it is
 // only a backstop behind the verified email.
+// On Cloudflare, CF-Connecting-IP is set by Cloudflare itself and cannot be forged
+// by the visitor, unlike x-forwarded-for, so it comes first. The others are for local use.
 export function visitorId(request: Request): string {
+  const cloudflare = request.headers.get("cf-connecting-ip")?.trim();
   const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
-  let address = forwarded || request.headers.get("x-real-ip")?.trim() || "";
+  let address = cloudflare || forwarded || request.headers.get("x-real-ip")?.trim() || "";
 
   if (address.toLowerCase().startsWith("::ffff:")) address = address.slice(7); // IPv4 written as IPv6
 

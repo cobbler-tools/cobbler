@@ -33,6 +33,18 @@ export function toReviewValues(specs: FieldSpec[], fields: unknown): ReviewValue
   return values;
 }
 
+// For layouts: a single field's text, trimmed ("" if empty or not a text field).
+export function fieldText(values: ReviewValues, key: string): string {
+  const value = values[key];
+  return typeof value === "string" ? value.trim() : "";
+}
+
+// For layouts: a list field's lines, trimmed, with blank lines left out.
+export function fieldLines(values: ReviewValues, key: string): string[] {
+  const value = values[key];
+  return Array.isArray(value) ? value.map((line) => line.text.trim()).filter((text) => text !== "") : [];
+}
+
 // The marker the transcription uses for handwriting it could not read.
 export const ILLEGIBLE = /\[illegible\]/i;
 

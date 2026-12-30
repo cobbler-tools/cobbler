@@ -1,6 +1,9 @@
 // A template is one kind of handwritten document: recipe, letter, journal...
 // The core pipeline (upload → transcribe → review → layout → export) is the same for all;
 // each template only defines what to pull out of the page and how to lay it out.
+import type { ComponentType } from "react";
+import type { ReviewValues } from "../review";
+
 export type TemplateId = "recipe";
 
 // The small subset of JSON Schema that templates use to describe their fields.
@@ -35,6 +38,19 @@ export type FieldSpec =
       optional?: boolean;
     };
 
+// What a template's keepsake layout receives: the reviewed values.
+export type LayoutProps = { values: ReviewValues };
+
+// A template's layout is its typed content only, as semantic markup. The core
+// wraps it in the frame that always shows the original page, and styles it
+// through these shared class names, so every page style works for every template:
+//   keepsake-heading  the top block      keepsake-title  the main title
+//   keepsake-meta     a line under it    keepsake-body   wraps aside + main
+//   keepsake-aside    short reference material (e.g. ingredients)
+//   keepsake-main     the main text (e.g. steps)
+//   keepsake-note     closing remarks
+export type Layout = ComponentType<LayoutProps>;
+
 export type Template<Fields> = {
   id: TemplateId;
   label: string;          // shown to the user, e.g. "Recipe"
@@ -43,5 +59,6 @@ export type Template<Fields> = {
   schema: ObjectSchema;   // the JSON shape the model's answer must follow
   parse: (value: unknown) => Fields | null; // checks the model's answer; null if the shape is wrong
   fields: FieldSpec[];    // how the review screen shows and edits each field, in order
+  Layout: Layout;         // the typed content of the keepsake page
   empty: Fields;          // a blank set of fields, used before transcription
 };

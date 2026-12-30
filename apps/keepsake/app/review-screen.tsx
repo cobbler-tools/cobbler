@@ -7,7 +7,7 @@
 // 3. Anything still containing [illegible] is tagged, counted in a summary, and
 //    reachable with "Go to next", which selects the marker so typing replaces it.
 // 4. Changes to lists are announced through one polite live region.
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { countIllegible, ILLEGIBLE, type ReviewValue, type ReviewValues } from "../lib/review";
 import type { FieldSpec } from "../lib/templates/types";
 import { PageZoom } from "./page-zoom";
@@ -22,10 +22,26 @@ type ReviewScreenProps = {
   imageName: string;
   note?: string; // e.g. how many free pages are left
   onChooseAnother: () => void;
+  onMakeKeepsake?: () => void; // on to the layout and export step
+  focusOnOpen?: boolean; // coming back from the keepsake page: move focus to this screen's heading
 };
 
-export function ReviewScreen({ fields, values, onChange, imageUrl, imageName, note, onChooseAnother }: ReviewScreenProps) {
+export function ReviewScreen({
+  fields,
+  values,
+  onChange,
+  imageUrl,
+  imageName,
+  note,
+  onChooseAnother,
+  onMakeKeepsake,
+  focusOnOpen,
+}: ReviewScreenProps) {
   const formRef = useRef<HTMLFormElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (focusOnOpen) headingRef.current?.focus();
+  }, [focusOnOpen]);
   const [announcement, setAnnouncement] = useState("");
   const illegibleCount = countIllegible(values);
 
@@ -48,7 +64,7 @@ export function ReviewScreen({ fields, values, onChange, imageUrl, imageName, no
 
   return (
     <section className="review" aria-labelledby="review-heading">
-      <h2 id="review-heading">Check the transcription</h2>
+      <h2 id="review-heading" ref={headingRef} tabIndex={-1}>Check the transcription</h2>
       <p className="picker-hint">
         Compare each field with the original page and fix anything the cobbler got wrong. Nothing is saved yet: your
         changes stay in this browser tab.
@@ -110,9 +126,16 @@ export function ReviewScreen({ fields, values, onChange, imageUrl, imageName, no
             );
           })}
 
-          <button type="button" className="cta cta-quiet" onClick={onChooseAnother}>
-            Choose another page
-          </button>
+          <div className="picker-actions">
+            {onMakeKeepsake && (
+              <button type="button" className="cta" onClick={onMakeKeepsake}>
+                Make the keepsake page
+              </button>
+            )}
+            <button type="button" className="cta cta-quiet" onClick={onChooseAnother}>
+              Choose another page
+            </button>
+          </div>
         </form>
       </div>
 
