@@ -16,7 +16,10 @@
   "hyperdrive": [
     {
       "binding": "HYPERDRIVE",
-      "id": "f0afb1cd29b04678b51bd8016cc2bd9b"
+      "id": "f0afb1cd29b04678b51bd8016cc2bd9b",
+      // Local only (deploy-time emulation and cf:preview): the dev database from
+      // compose.yaml, whose credentials are dev-only and already public there.
+      "localConnectionString": "postgres://keepsake:keepsake@127.0.0.1:5433/keepsake"
     }
   ],
   // Only reachable at the custom domain: no workers.dev address, no preview URLs.
