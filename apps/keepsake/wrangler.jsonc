@@ -16,7 +16,7 @@
   "hyperdrive": [
     {
       "binding": "HYPERDRIVE",
-      "id": "REPLACE_WITH_HYPERDRIVE_ID"
+      "id": "f0afb1cd29b04678b51bd8016cc2bd9b"
     }
   ],
   // Only reachable at the custom domain: no workers.dev address, no preview URLs.
