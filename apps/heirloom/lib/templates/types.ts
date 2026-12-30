@@ -67,4 +67,12 @@ export type Template<Fields> = {
   fields: FieldSpec[];    // how each field is labelled and edited on the keepsake page
   Layout: Layout;         // the typed content of the keepsake page
   empty: Fields;          // a blank set of fields, used before transcription
+  // Set when one page may hold several of this document (e.g. three recipes on a card).
+  // The core then asks for a list, in reading order; `schema`, `parse` and `fields`
+  // still describe a single document.
+  multiple?: {
+    prompt: string;       // used instead of `prompt`: must say to return each document separately
+    one: string;          // the noun the core uses for one document, e.g. "recipe"
+    many: string;         // and for several, e.g. "recipes"
+  };
 };

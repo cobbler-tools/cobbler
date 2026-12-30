@@ -191,8 +191,12 @@ export function PagePicker({ templateId, signedInAs }: PagePickerProps) {
         typeof data === "object" && data !== null && "freePagesLeft" in data && typeof data.freePagesLeft === "number"
           ? data.freePagesLeft
           : null;
-      const transcribed = typeof data === "object" && data !== null && "fields" in data ? data.fields : null;
-      setReview(toReviewValues(fields, transcribed));
+      const documents =
+        typeof data === "object" && data !== null && "documents" in data && Array.isArray(data.documents)
+          ? (data.documents as unknown[])
+          : [];
+      // For now only the first document is shown; the keepsake will show them all.
+      setReview(toReviewValues(fields, documents[0]));
       setEdited(false);
       setFreeLeft(left);
       setStatus(

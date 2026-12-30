@@ -63,4 +63,14 @@ export const recipeTemplate: Template<RecipeFields> = {
   ],
   Layout: RecipeLayout,
   empty: { title: "", ingredients: [], steps: [] },
+  multiple: {
+    prompt:
+      "This handwritten page may hold one recipe or several. Transcribe every recipe on it exactly as written, " +
+      "in reading order. Return each recipe separately: never merge two recipes into one, and keep each one's own title. " +
+      "For each recipe return: title, servings (if shown), ingredients (one string per line), " +
+      "steps (one string per step), notes (anything else that belongs to that recipe). " +
+      "Do not correct or modernize the wording. Mark anything you cannot read as [illegible].",
+    one: "recipe",
+    many: "recipes",
+  },
 };

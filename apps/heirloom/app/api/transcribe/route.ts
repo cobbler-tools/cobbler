@@ -5,8 +5,10 @@
 // 3. Check the image's size and real type (by its first bytes, not the browser's claim).
 // 4. Free-use cap: reserve one of the email's free pages (and the network's), or refuse.
 // 5. Send image + template prompt to the vision model, asking for schema-shaped JSON.
-// 6. Use the answer only if the model finished normally and the shape check passes.
-// 7. Return the fields, or give the reserved page back if anything failed.
+//    One call per page, also when the template allows several documents on a page:
+//    then the answer is a list of documents, in reading order.
+// 6. Use the answer only if the model finished normally and every document passes the shape check.
+// 7. Return the documents (always a list), or give the reserved page back if anything failed.
 //    The image is never stored: it lives in memory for this request only.
 import Anthropic from "@anthropic-ai/sdk";
 import { betaJSONSchemaOutputFormat } from "@anthropic-ai/sdk/helpers/beta/json-schema";
@@ -25,6 +27,28 @@ import { getSession } from "../../../lib/session";
 const toOutputFormat = betaJSONSchemaOutputFormat as unknown as (
   schema: ObjectSchema,
 ) => AutoParseableBetaOutputFormat<unknown>;
+
+// For templates that allow several documents on one page: the model's answer must be
+// an object at the top, so the list sits under this key.
+const DOCUMENTS_KEY = "documents";
+
+function listSchema(item: ObjectSchema): ObjectSchema {
+  return {
+    type: "object",
+    properties: {
+      [DOCUMENTS_KEY]: { type: "array", items: item, description: "One entry per document, in reading order." },
+    },
+    required: [DOCUMENTS_KEY],
+    additionalProperties: false,
+  };
+}
+
+// The documents in the model's answer, unchecked; null if the answer isn't a list of them.
+function readDocuments(answer: unknown): unknown[] | null {
+  if (typeof answer !== "object" || answer === null) return null;
+  const list = (answer as Record<string, unknown>)[DOCUMENTS_KEY];
+  return Array.isArray(list) ? list : null;
+}
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -119,14 +143,14 @@ export async function POST(request: Request) {
       }),
       output_config: {
         effort: "medium",
-        format: toOutputFormat(template.schema),
+        format: toOutputFormat(template.multiple ? listSchema(template.schema) : template.schema),
       },
       messages: [
         {
           role: "user",
           content: [
             { type: "image", source: { type: "base64", media_type: mediaType, data: bytes.toString("base64") } },
-            { type: "text", text: template.prompt },
+            { type: "text", text: template.multiple?.prompt ?? template.prompt },
           ],
         },
       ],
@@ -138,14 +162,20 @@ export async function POST(request: Request) {
     }
 
     // The model's answer is untrusted until the template has checked its shape.
-    const fields = template.parse(message.parsed_output);
-    if (fields === null) {
+    // A template with one document per page still answers with a list, of one.
+    const answered = template.multiple ? readDocuments(message.parsed_output) : [message.parsed_output];
+    const documents = answered?.map((item) => template.parse(item)) ?? [];
+    if (answered === null || documents.some((document) => document === null)) {
       console.error("transcribe: answer did not match the template's shape");
       return fail(502, "The transcription came back in an unexpected shape. Please try again.");
     }
+    if (documents.length === 0) {
+      console.error("transcribe: no document found on the page");
+      return fail(502, "Nothing could be transcribed from this page. Please try another photo.");
+    }
 
     succeeded = true;
-    return Response.json({ template: template.id, fields, freePagesLeft: reservation.left });
+    return Response.json({ template: template.id, documents, freePagesLeft: reservation.left });
   } catch (error) {
     // Log status only: never the image, the transcription or the key.
     if (error instanceof Anthropic.RateLimitError) {
