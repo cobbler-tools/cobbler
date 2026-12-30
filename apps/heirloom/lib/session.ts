@@ -6,7 +6,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { SESSION_DAYS } from "./limits";
 
-const SESSION_COOKIE = "keepsake_session";
+const SESSION_COOKIE = "heirloom_session";
 const SESSION_SECONDS = SESSION_DAYS * 24 * 60 * 60;
 
 export type Session = { emailId: number };

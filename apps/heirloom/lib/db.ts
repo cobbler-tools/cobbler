@@ -9,7 +9,7 @@ import postgres from "postgres";
 type Sql = ReturnType<typeof postgres>;
 
 // Kept on globalThis so dev reloads reuse the pool instead of opening a new one each time.
-const holder = globalThis as typeof globalThis & { keepsakeSql?: Sql };
+const holder = globalThis as typeof globalThis & { heirloomSql?: Sql };
 
 // One client per Cloudflare request, keyed by that request's context object,
 // so several queries in one request share it and it is dropped with the request.
@@ -44,6 +44,6 @@ export function getDb(): Sql | null {
 
   const url = process.env.DATABASE_URL;
   if (!url) return null;
-  holder.keepsakeSql ??= postgres(url, { max: 5, connect_timeout: 5, idle_timeout: 30 });
-  return holder.keepsakeSql;
+  holder.heirloomSql ??= postgres(url, { max: 5, connect_timeout: 5, idle_timeout: 30 });
+  return holder.heirloomSql;
 }

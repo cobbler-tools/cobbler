@@ -7,20 +7,19 @@ Public repo. Built mostly by agents under the guardrails in this repo; Roger rev
 
 | Path | What | Port |
 | --- | --- | --- |
-| apps/keepsake | Keepsake: precious handwritten pages → book-worthy layouts (Next.js App Router) | 3010 |
-| packages/ | Shared code, added only when a second tool needs it | |
+| apps/heirloom | Heirloom: family recipes and other handwritten pages → printable keepsake pages (Next.js App Router) | 3010 |
 
 ## Commands
 
 - Install: `pnpm install`
-- Run Keepsake: `pnpm dev`
+- Run Heirloom: `pnpm dev`
 - Type-check everything: `pnpm typecheck`
 - Build everything: `pnpm build`
 
-## Keepsake architecture: one core, many templates
+## Heirloom architecture: one core, many templates
 
 - The core pipeline is the same for every document: upload → transcribe → review → layout → export.
-- Each document type is a template in `apps/keepsake/lib/templates/` (fields, model prompt, layout). Recipe is the first.
+- Each document type is a template in `apps/heirloom/lib/templates/` (fields, model prompt, layout). Recipe is the first.
 - Build core features generically. Never hard-code recipe-specific logic into the core; put it in the template.
 - Adding a document type = a new template file + one line in `templates/index.ts`.
 - Transcription is faithful: keep the writer's words and spelling, mark unreadable parts as [illegible].

@@ -8,9 +8,11 @@
 
 | Tool | What it does | Status |
 | --- | --- | --- |
-| [Keepsake](apps/keepsake) | Precious handwritten pages (recipes, letters, journals) → book-worthy layouts for web and print | In progress |
+| [Heirloom](apps/heirloom) | Family recipes and other handwritten pages → printable keepsake pages | In progress |
 
-## Keepsake: the plan
+Naming: Cobbler is the toolbox, Heirloom is the app, and a keepsake is the printable page it makes.
+
+## Heirloom: the plan
 
 1. **Upload** a photo or scan of a handwritten page
 2. **Read** it with a vision model, returned as structured JSON shaped by the page's template (a recipe gives title, ingredients, steps, notes)
@@ -24,7 +26,7 @@ One core pipeline, many templates: recipes first, then letters and journals. Fre
 
 ```bash
 pnpm install
-cp apps/keepsake/.env.example apps/keepsake/.env.local   # add your key
+cp apps/heirloom/.env.example apps/heirloom/.env.local   # add your key
 pnpm dev                                              # http://localhost:3010
 ```
 

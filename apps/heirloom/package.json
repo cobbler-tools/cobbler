@@ -1,5 +1,5 @@
 {
-  "name": "keepsake",
+  "name": "heirloom",
   "private": true,
   "scripts": {
     "dev": "next dev --port 3010",

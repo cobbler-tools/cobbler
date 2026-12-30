@@ -1,4 +1,4 @@
-# Local Postgres for Keepsake. Development only: these credentials are not secrets.
+# Local Postgres for Heirloom (the database keeps its original name, keepsake). Development only: these credentials are not secrets.
 # Host port 5433 so it can run beside CourseCobbler's database on 5432.
 services:
   db:

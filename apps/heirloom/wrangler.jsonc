@@ -1,9 +1,9 @@
-// Cloudflare Worker config for Keepsake. This repo is public:
+// Cloudflare Worker config for Heirloom. This repo is public:
 // no secrets and no email addresses here. Secrets are set with
 // `wrangler secret put` or in the dashboard.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "keepsake",
+  "name": "heirloom",
   "main": ".open-next/worker.js",
   "compatibility_date": "2026-12-29",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
@@ -23,7 +23,7 @@
     }
   ],
   // Only reachable at the custom domain: no workers.dev address, no preview URLs.
-  "routes": [{ "pattern": "keepsake.cobbler.tools", "custom_domain": true }],
+  "routes": [{ "pattern": "heirloom.cobbler.tools", "custom_domain": true }],
   "workers_dev": false,
   "preview_urls": false,
   "observability": { "enabled": true }

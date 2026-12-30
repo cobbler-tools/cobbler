@@ -10,7 +10,7 @@ export const THEMES = [
 export type ThemeId = (typeof THEMES)[number]["id"];
 
 // Where the visitor's choice is kept, in this browser only. No key means "match device".
-export const THEME_STORAGE_KEY = "keepsake-theme";
+export const THEME_STORAGE_KEY = "heirloom-theme";
 
 export function isThemeId(value: unknown): value is ThemeId {
   return THEMES.some((theme) => theme.id === value);

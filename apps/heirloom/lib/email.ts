@@ -23,9 +23,9 @@ export async function sendCode(email: string, code: string): Promise<boolean> {
       body: JSON.stringify({
         from,
         to: [email],
-        subject: "Your Keepsake sign-in code",
+        subject: "Your Heirloom sign-in code",
         text:
-          `Your Keepsake code is ${code}. It expires in ${CODE_TTL_MINUTES} minutes.\n\n` +
+          `Your Heirloom code is ${code}. It expires in ${CODE_TTL_MINUTES} minutes.\n\n` +
           "If you didn't ask for this, you can ignore this email.",
       }),
       signal: AbortSignal.timeout(10_000),

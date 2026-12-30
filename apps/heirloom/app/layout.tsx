@@ -9,8 +9,8 @@ const keepsakeSerif = EB_Garamond({ subsets: ["latin"], style: ["normal", "itali
 const keepsakeSans = Inter({ subsets: ["latin"], display: "swap", variable: "--font-inter" });
 
 export const metadata: Metadata = {
-  title: "Keepsake · Cobbler",
-  description: "Turn precious handwritten pages into book-worthy keepsakes for web and print.",
+  title: "Heirloom · Cobbler",
+  description: "Make a keepsake out of your family's heirlooms: handwritten recipes turned into printable pages.",
   robots: { index: false, follow: false }, // private test: keep it out of search engines
 };
 

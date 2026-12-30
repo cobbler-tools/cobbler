@@ -8,8 +8,8 @@
       "Bash(git log *)",
       "Bash(pnpm typecheck)",
       "Bash(pnpm build)",
-      "Bash(pnpm --filter * typecheck)",
-      "Bash(pnpm --filter * build)"
+      "Bash(pnpm --filter heirloom typecheck)",
+      "Bash(pnpm --filter heirloom build)"
     ],
     "ask": [
       "Bash(pnpm add *)",
@@ -36,11 +36,8 @@
       "Bash(rm -fr *)",
       "Bash(curl *)",
       "Bash(wget *)",
-      "Bash(pnpm --filter keepsake typecheck)",
-      "Bash(pnpm --filter keepsake build)",
       "Bash(*cf:deploy*)",
-      "Bash(*wrangler deploy*)",
-      "Bash(*wrangler secret*)"
+      "Bash(*wrangler*)"
     ]
   },
   "hooks": {

@@ -8,7 +8,7 @@ importers:
 
   .: {}
 
-  apps/keepsake:
+  apps/heirloom:
     dependencies:
       '@anthropic-ai/sdk':
         specifier: ^1.25.0

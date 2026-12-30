@@ -3,7 +3,7 @@
   "private": true,
   "description": "Take it to the cobbler. Small tools that turn messy originals into clean, usable output.",
   "scripts": {
-    "dev": "pnpm --filter recipe dev",
+    "dev": "pnpm --filter heirloom dev",
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
     "lint": "pnpm -r lint"

@@ -1,6 +1,6 @@
 -- Email gate: sign in with an emailed 6-digit code.
 -- Run once:
---   docker compose exec -T db psql -U keepsake -d keepsake < apps/keepsake/sql/002_email_gate.sql
+--   docker compose exec -T db psql -U keepsake -d keepsake < apps/heirloom/sql/002_email_gate.sql
 
 -- Verified email addresses, and nothing else about the person.
 create table if not exists emails (

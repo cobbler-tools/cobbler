@@ -14,8 +14,8 @@ export default async function Home() {
     <main>
       <ThemePicker />
       {/* screen-only: left out when a keepsake page is printed */}
-      <h1 className="screen-only">Take it to the cobbler.</h1>
-      <p className="tagline screen-only">Precious handwritten pages in, book-worthy keepsakes out. Recipes first, letters and journals next.</p>
+      <h1 className="screen-only">Heirloom</h1>
+      <p className="tagline screen-only">Make a keepsake out of your family&apos;s heirlooms.</p>
 
       <h2 className="screen-only">How it works</h2>
       <ol className="steps screen-only">
