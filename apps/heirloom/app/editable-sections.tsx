@@ -12,6 +12,11 @@
 // 4. An unlabeled section may come with a suggested label, shown as ghost text in the
 //    empty label (see editable-text.tsx). It is an offer on screen only: used, it
 //    becomes the label, recorded as added, not as the writer's.
+// 8. Tidying up: a section or block the visitor added and never put any text in is
+//    removed once focus leaves it altogether (not while moving between its own inputs),
+//    and the removal is announced. Which ones those are is remembered here, on screen
+//    only: nothing written on the page is ever removed this way, nor a block that was
+//    emptied by moving its lines out.
 // 7. Labels and headings that are not the writer's can be blended in, like any added text.
 // 5. After every change, focus is put somewhere sensible and the change is announced.
 // 6. An empty label or heading, and a block with no lines, are faint on screen and not printed.
@@ -20,6 +25,16 @@ import { asSections, newId, newLine, type ReviewBlock, type ReviewSection } from
 import type { BlockSpec } from "../lib/templates/types";
 import { EditableLines } from "./editable-list";
 import { EditableText, MergedNote, useEditing } from "./editable-text";
+
+// Which section and block an element is in (null for neither, or outside this field).
+type Place = { sectionId: string | null; blockId: string | null };
+function placeOf(target: EventTarget | null, within: HTMLElement | null): Place {
+  if (!(target instanceof Element) || !within?.contains(target)) return { sectionId: null, blockId: null };
+  return {
+    sectionId: target.closest<HTMLElement>("[data-section]")?.dataset.section ?? null,
+    blockId: target.closest<HTMLElement>("[data-block]")?.dataset.block ?? null,
+  };
+}
 
 function hasText(block: ReviewBlock): boolean {
   return block.lines.some((line) => line.text.trim() !== "");
@@ -70,7 +85,7 @@ function Tools({
 
 // A sections field of the template, placed by its layout: <Sections field="sections" />.
 export function FieldSections({ field }: { field: string }) {
-  const { values, fields, setField, announce, word, merged } = useEditing();
+  const { values, fields, setField, announce, word, merged, moveGroups, moveLine } = useEditing();
   const wrapRef = useRef<HTMLDivElement>(null);
   // A selector for what should take focus once the change has rendered.
   const focusNext = useRef<string | null>(null);
@@ -84,6 +99,71 @@ export function FieldSections({ field }: { field: string }) {
     focusNext.current = null;
     wrapRef.current?.querySelector<HTMLElement>(selector)?.focus();
   }, [sections]);
+
+  // Sections and blocks added with the buttons here that have not held any text yet.
+  const untouched = useRef(new Set<string>());
+  // Where focus was when it left for somewhere not yet known (e.g. a click on the page's
+  // background, or another window). Settled by the next focus or press anywhere.
+  const leaving = useRef<Place | null>(null);
+  // The newest version of the tidy-up below, for the listeners that outlive a render.
+  const tidyRef = useRef<(from: Place, to: Place) => void>(() => {});
+  useEffect(() => {
+    tidyRef.current = tidy;
+  });
+
+  useEffect(() => {
+    const settle = (event: Event) => {
+      const from = leaving.current;
+      if (!from) return;
+      leaving.current = null;
+      tidyRef.current(from, placeOf(event.target, wrapRef.current));
+    };
+    document.addEventListener("focusin", settle);
+    document.addEventListener("pointerdown", settle);
+    return () => {
+      document.removeEventListener("focusin", settle);
+      document.removeEventListener("pointerdown", settle);
+    };
+  }, []);
+
+  // Focus went from one place to another: drop what it left behind if the visitor added
+  // it and never filled it in. One update, so removing a section and a block in it can't clash.
+  function tidy(from: Place, to: Place) {
+    let next = sections;
+    const removed: string[] = [];
+    const section = sections.find((candidate) => candidate.id === from.sectionId);
+    if (!section) return;
+
+    const block = section.blocks.find((candidate) => candidate.id === from.blockId);
+    if (block && to.blockId !== block.id && untouched.current.has(block.id)) {
+      untouched.current.delete(block.id); // filled in, or about to go: either way no longer watched
+      if (!hasText(block)) {
+        next = next.map((other) =>
+          other.id === section.id ? { ...other, blocks: other.blocks.filter((kept) => kept.id !== block.id) } : other,
+        );
+        removed.push((block.heading.text.trim() || block.kind).toLowerCase());
+      }
+    }
+    if (to.sectionId !== section.id && untouched.current.has(section.id)) {
+      untouched.current.delete(section.id);
+      const remaining = next.find((other) => other.id === section.id);
+      if (remaining && remaining.label.text.trim() === "" && !remaining.blocks.some(hasText)) {
+        next = next.filter((other) => other.id !== section.id);
+        removed.length = 0; // the section going says it all
+        removed.push(spec?.kind === "sections" ? spec.sectionLabel.toLowerCase() : "section");
+      }
+    }
+    if (next === sections) return;
+    setField(field, next);
+    announce(`Empty ${removed.join(" and ")} removed.`);
+  }
+
+  function handleBlur(event: React.FocusEvent<HTMLDivElement>) {
+    const from = placeOf(event.target, wrapRef.current);
+    if (!from.sectionId) return;
+    if (event.relatedTarget) tidy(from, placeOf(event.relatedTarget, wrapRef.current));
+    else leaving.current = from; // not known yet where focus is going
+  }
 
   if (!spec || spec.kind !== "sections") return null; // the layout named a field the template doesn't have
 
@@ -105,6 +185,7 @@ export function FieldSections({ field }: { field: string }) {
 
   function addSection() {
     const section: ReviewSection = { id: newId(), label: { text: "", origin: "added" }, blocks: [] };
+    untouched.current.add(section.id);
     focusNext.current = labelInput(section.id);
     setField(field, [...sections, section]);
     announce(`${sectionWord} ${sections.length + 1} added.`);
@@ -154,6 +235,7 @@ export function FieldSections({ field }: { field: string }) {
       heading: { text: word(blockSpec.kind, blockSpec.heading), origin: "added" },
       lines: [line],
     };
+    untouched.current.add(block.id);
     focusNext.current = `[data-line="${line.id}"] [data-control="input"]`;
     changeSection(section.id, (current) => ({ ...current, blocks: [...current.blocks, block] }));
     announce(`${blockSpec.heading} added.`);
@@ -178,12 +260,16 @@ export function FieldSections({ field }: { field: string }) {
   }
 
   return (
-    <div ref={wrapRef} className="keepsake-sections">
+    <div ref={wrapRef} className="keepsake-sections" onBlur={handleBlur}>
       {sections.map((section, index) => {
         const name = `${sectionWord} ${index + 1}`;
         const nameLower = `${sectionLower} ${index + 1}`;
         const labelText = section.label.text;
         const unlabeled = labelText.trim() === "";
+        // A line can go to any other section on the page, not to the one it is in.
+        const elsewhere = moveGroups
+          .map((group) => ({ ...group, sections: group.sections.filter((other) => other.sectionId !== section.id) }))
+          .filter((group) => group.sections.length > 0);
         return (
           <Fragment key={section.id}>
           {merged?.sectionId === section.id && <MergedNote undo={merged.undo} />}
@@ -269,6 +355,13 @@ export function FieldSections({ field }: { field: string }) {
                       multiline={blockSpec.multiline}
                       ordered={blockSpec.ordered}
                       announce={announce}
+                      moveGroups={elsewhere}
+                      onMoveLine={(lineId, to) => {
+                        // Emptied by moving a line out is not "never filled in": stop watching it.
+                        untouched.current.delete(block.id);
+                        untouched.current.delete(section.id);
+                        moveLine(lineId, to);
+                      }}
                     />
                   </div>
                 );

@@ -486,7 +486,37 @@ main:has(.keepsake) { max-width: 84rem; }
 .keepsake-section-head:focus-within > .edit-tools,
 .keepsake-block:hover > .keepsake-block-head > .edit-tools,
 .keepsake-block:focus-within > .keepsake-block-head > .edit-tools { opacity: 1; }
-.edit-list li:has(.edit-blend) { padding-right: 7rem; } /* room for a fourth button */
+.edit-list li:has(.edit-blend),
+.edit-list li:has(.edit-move) { padding-right: 7rem; } /* room for a fourth button */
+.edit-list li:has(.edit-blend):has(.edit-move) { padding-right: 8.75rem; } /* and a fifth */
+/* "Move to…": a native menu dressed as one more small button. Its own text is hidden
+   and a sign is drawn over it; the choices in the menu keep their normal colour. */
+.edit-move { position: relative; display: inline-flex; }
+.edit-move::after {
+  content: "⇄";
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--color-accent);
+  font: 600 0.8rem var(--font-ui);
+  pointer-events: none;
+}
+.edit-move select {
+  appearance: none;
+  width: 1.6rem;
+  height: 1.6rem;
+  padding: 0;
+  border: 1px solid var(--color-muted);
+  border-radius: calc(var(--radius) / 2);
+  background: var(--color-paper);
+  color: transparent;
+  font: 0.9rem var(--font-ui);
+  cursor: pointer;
+}
+.edit-move select:focus-visible { outline: 3px solid var(--color-ink); outline-offset: 2px; }
+.edit-move option,
+.edit-move optgroup { color: var(--color-ink); background: var(--color-paper); }
 .edit-blend[aria-pressed="true"] { background: var(--color-accent); color: var(--color-on-accent); }
 .edit-line-actions button,
 .edit-extra button,

@@ -24,6 +24,10 @@ import {
   asSections,
   ILLEGIBLE,
   mergeIntoPrevious,
+  moveGroups,
+  moveLine,
+  type MoveGroup,
+  type MoveTarget,
   type ReviewDocument,
   type Words,
   wordFor,
@@ -59,6 +63,8 @@ function DocumentSection({
   printSkipped,
   printAlone,
   merged,
+  groups,
+  onMoveLine,
   onDocument,
   announce,
 }: {
@@ -70,6 +76,8 @@ function DocumentSection({
   printSkipped: boolean; // another document is being printed on its own
   printAlone: boolean; // this one is being printed on its own
   merged?: Editing["merged"]; // another document was just merged into this one
+  groups: MoveGroup[]; // where a line can be moved to
+  onMoveLine: (lineId: string, to: MoveTarget) => void;
   onDocument: (document: ReviewDocument) => void;
   announce: (message: string) => void;
 }) {
@@ -90,9 +98,11 @@ function DocumentSection({
           blended: blend ? [...document.blended, key] : document.blended.filter((other) => other !== key),
         }),
       merged,
+      moveGroups: groups,
+      moveLine: onMoveLine,
       announce,
     }),
-    [document, values, fields, words, merged, onDocument, announce],
+    [document, values, fields, words, merged, groups, onMoveLine, onDocument, announce],
   );
   const isEmpty = (field: string) => fieldIsEmpty(values, field);
 
@@ -383,6 +393,10 @@ export function KeepsakeScreen({
               label={several ? nameOf(document) : undefined}
               printSkipped={printOnly !== null && printOnly !== document.id}
               printAlone={printOnly === document.id}
+              groups={moveGroups(fields, documents, document.id, (other, current) =>
+                current ? `This ${nouns.one}` : nameOf(other),
+              )}
+              onMoveLine={(lineId, to) => onChange(moveLine(fields, documents, lineId, to, words))}
               merged={
                 canUndo && lastMerge.intoId === document.id
                   ? { sectionId: lastMerge.sectionId, undo: undoMerge }

@@ -318,3 +318,95 @@ export function mergeIntoPrevious(specs: FieldSpec[], documents: ReviewDocument[
       return { ...kept, source: { ...kept.source, position: at + 1 } };
     });
 }
+
+// Where a line can be moved to: a section of some document on the page.
+export type MoveTarget = { documentId: string; sectionId: string };
+// The choices offered for a move, grouped by document (e.g. "This recipe", then each other one).
+export type MoveGroup = { label: string; sections: (MoveTarget & { label: string })[] };
+
+// Every section on the page a line could go to, grouped by document, the current
+// document first. Unlabeled sections are named by their place, e.g. "Section 2".
+export function moveGroups(
+  specs: FieldSpec[],
+  documents: ReviewDocument[],
+  currentId: string,
+  nameOf: (document: ReviewDocument, current: boolean) => string,
+): MoveGroup[] {
+  const ordered = [...documents].sort((a, b) => Number(b.id === currentId) - Number(a.id === currentId));
+  return ordered.map((document) => ({
+    label: nameOf(document, document.id === currentId),
+    sections: specs.flatMap((spec) =>
+      spec.kind === "sections"
+        ? asSections(document.values[spec.key]).map((section, index) => ({
+            documentId: document.id,
+            sectionId: section.id,
+            label: section.label.text.trim() || `${spec.sectionLabel} ${index + 1}`,
+          }))
+        : [],
+    ),
+  }));
+}
+
+// Fixing a line that landed in the wrong place: take it out of its block and put it at
+// the end of the target section's last block of the same kind (ingredients stay
+// ingredients). If the section has no such block, one is added at its end, with the
+// template's heading in that document's language. The line keeps its origin and blend:
+// moving it does not change who wrote it. Returns the same list if nothing can be moved.
+export function moveLine(
+  specs: FieldSpec[],
+  documents: ReviewDocument[],
+  lineId: string,
+  to: MoveTarget,
+  words?: Words,
+): ReviewDocument[] {
+  // Find the line, and take it out.
+  let moved: { line: ReviewLine; kind: string } | null = null;
+  const without = documents.map((document) => {
+    const values: ReviewValues = { ...document.values };
+    for (const spec of specs) {
+      if (spec.kind !== "sections") continue;
+      values[spec.key] = asSections(document.values[spec.key]).map((section) => ({
+        ...section,
+        blocks: section.blocks.map((block) => {
+          const line = block.lines.find((candidate) => candidate.id === lineId);
+          if (!line) return block;
+          moved = { line, kind: block.kind };
+          return { ...block, lines: block.lines.filter((candidate) => candidate.id !== lineId) };
+        }),
+      }));
+    }
+    return { ...document, values };
+  });
+  const found = moved as { line: ReviewLine; kind: string } | null; // assigned inside the callbacks above
+  if (!found) return documents;
+
+  // Put it into the target section.
+  let placed = false;
+  const result = without.map((document) => {
+    if (document.id !== to.documentId) return document;
+    const values: ReviewValues = { ...document.values };
+    for (const spec of specs) {
+      if (spec.kind !== "sections") continue;
+      const blockSpec = spec.blocks.find((candidate) => candidate.kind === found.kind);
+      if (!blockSpec) continue; // this field has no block of that kind
+      values[spec.key] = asSections(document.values[spec.key]).map((section) => {
+        if (section.id !== to.sectionId || placed) return section;
+        placed = true;
+        const last = section.blocks.findLastIndex((block) => block.kind === found.kind);
+        if (last === -1) {
+          const heading: ReviewLabel = {
+            text: wordFor(words, document.language, blockSpec.kind, blockSpec.heading),
+            origin: "added",
+          };
+          return { ...section, blocks: [...section.blocks, { id: newId(), kind: found.kind, heading, lines: [found.line] }] };
+        }
+        return {
+          ...section,
+          blocks: section.blocks.map((block, at) => (at === last ? { ...block, lines: [...block.lines, found.line] } : block)),
+        };
+      });
+    }
+    return { ...document, values };
+  });
+  return placed ? result : documents;
+}

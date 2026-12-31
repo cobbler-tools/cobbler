@@ -7,12 +7,14 @@
 // 3. Keyboard in a line: Alt+Up / Alt+Down move it; Enter adds a line below (single-line
 //    lists); Backspace in an empty line removes it.
 // 4. "Add ..." ends the list and is always visible on screen.
+// 3b. A line in the wrong place can be moved to another section with the "Move to…"
+//    menu (a native <select>), shown when the caller offers somewhere to move it.
 // 5. After every change, focus is put somewhere sensible and the change is announced.
 // No drag-and-drop: the buttons work the same for mouse, touch and keyboard.
 // EditableLines is the editor itself; FieldList connects it to a "list" field, and
 // the sections editor uses it for each block's lines.
 import { useEffect, useRef } from "react";
-import { asLines, newLine, type ReviewLine } from "../lib/review";
+import { asLines, newLine, type MoveGroup, type MoveTarget, type ReviewLine } from "../lib/review";
 import { BlendToggle, EditableText, useEditing } from "./editable-text";
 
 type FocusTarget = { lineId?: string; control: "input" | "up" | "down" | "add"; atEnd?: boolean };
@@ -42,9 +44,20 @@ type EditableLinesProps = {
   multiline?: boolean; // lines are long (sentences): Enter makes a new line inside one
   ordered?: boolean; // numbered: <ol>, otherwise <ul>
   announce: (message: string) => void;
+  moveGroups?: MoveGroup[]; // other sections a line can be moved to; none, and there is no menu
+  onMoveLine?: (lineId: string, to: MoveTarget) => void;
 };
 
-export function EditableLines({ lines, onChange, itemLabel: item, multiline = false, ordered, announce }: EditableLinesProps) {
+export function EditableLines({
+  lines,
+  onChange,
+  itemLabel: item,
+  multiline = false,
+  ordered,
+  announce,
+  moveGroups = [],
+  onMoveLine,
+}: EditableLinesProps) {
   const wrapRef = useRef<HTMLDivElement>(null);
   // Where focus should land once the change has rendered.
   const focusNext = useRef<FocusTarget | null>(null);
@@ -98,6 +111,16 @@ export function EditableLines({ lines, onChange, itemLabel: item, multiline = fa
       : { control: "add" };
     onChange(next);
     announce(`${item} ${index + 1} removed. ${next.length} left.`);
+  }
+
+  // The caller takes the line out of this list and puts it in the chosen section.
+  function moveAway(index: number, choice: string) {
+    const target = moveGroups.flatMap((group) => group.sections).find((section) => section.sectionId === choice);
+    if (!target || !onMoveLine) return;
+    const neighbour = lines[index + 1] ?? lines[index - 1];
+    focusNext.current = neighbour ? { lineId: neighbour.id, control: "input" } : { control: "add" };
+    onMoveLine(lines[index].id, { documentId: target.documentId, sectionId: target.sectionId });
+    announce(`${item} moved to ${target.label}.`);
   }
 
   function handleKeyDown(index: number, event: React.KeyboardEvent<HTMLTextAreaElement>) {
@@ -163,6 +186,30 @@ export function EditableLines({ lines, onChange, itemLabel: item, multiline = fa
                 >
                   ↓
                 </button>
+                {onMoveLine && moveGroups.length > 0 && (
+                  <span className="edit-move">
+                    {/* Always shows its first entry: choosing another moves the line straight away. */}
+                    <select
+                      aria-label={`Move ${name} to another section`}
+                      title="Move to another section"
+                      value=""
+                      onChange={(event) => moveAway(index, event.target.value)}
+                    >
+                      <option value="" disabled>
+                        Move to…
+                      </option>
+                      {moveGroups.map((group) => (
+                        <optgroup key={group.sections[0]?.documentId ?? group.label} label={group.label}>
+                          {group.sections.map((section) => (
+                            <option key={section.sectionId} value={section.sectionId}>
+                              {section.label}
+                            </option>
+                          ))}
+                        </optgroup>
+                      ))}
+                    </select>
+                  </span>
+                )}
                 <button type="button" aria-label={`Remove ${name}`} title="Remove" onClick={() => remove(index, "next")}>
                   ×
                 </button>

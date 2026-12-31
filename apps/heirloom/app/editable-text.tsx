@@ -22,7 +22,14 @@
 //    template's word, not the writer's, so the visitor can change it or clear it.
 import { createContext, useContext, useId } from "react";
 import { IllegibleText } from "../lib/illegible-text";
-import { hasIllegible, type ReviewLabel, type ReviewValue, type ReviewValues } from "../lib/review";
+import {
+  hasIllegible,
+  type MoveGroup,
+  type MoveTarget,
+  type ReviewLabel,
+  type ReviewValue,
+  type ReviewValues,
+} from "../lib/review";
 import type { FieldSpec } from "../lib/templates/types";
 
 export const INLINE_HIGHLIGHT = true;
@@ -37,6 +44,9 @@ export type Editing = {
   unwritten: string[]; // single text fields the writer left blank: text in them is added
   blended: string[]; // of those, the ones shown like the writer's text
   setBlended: (key: string, blend: boolean) => void;
+  // Moving a line to another section, which may be in another document on the page.
+  moveGroups: MoveGroup[]; // every section on the page, grouped by document, this one first
+  moveLine: (lineId: string, to: MoveTarget) => void;
   // Set just after another document was merged into this one: where its content now
   // starts (a section's id, or null if it brought no section), and how to undo the merge.
   merged?: { sectionId: string | null; undo: () => void };
