@@ -1,6 +1,9 @@
 import type { Metadata } from "next";
 import { EB_Garamond, Inter } from "next/font/google";
 import { themeScript } from "../lib/themes";
+// App colours: the Material Theme Builder export, used as it came (.light and .dark).
+import "./theme/css/light.css";
+import "./theme/css/dark.css";
 import "./globals.css";
 
 // Keepsake page fonts, served from this site (next/font downloads them at build time).
