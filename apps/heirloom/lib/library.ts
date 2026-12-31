@@ -1,10 +1,14 @@
 // The library: saved pages and their recipes, server-side only. Never import this from
-// client code. Tables: sql/004_library.sql and sql/005_page_status.sql. Limits: lib/limits.ts.
+// client code. Tables: sql/004_library.sql, sql/005_page_status.sql and
+// sql/006_document_parts.sql. Limits: lib/limits.ts.
 // Library first (005): a page is kept as soon as it is uploaded (`keepPage`, status "waiting"),
 // then read (`claimPageForReading`, "reading"), and its recipes are saved here on the server
 // (`saveReadRecipes`, "ready"). A page that could not be read is "needs_look".
 // Every statement names the owner (the signed-in email's id, from the session, never from
 // the request), so one account can never read or change another's rows.
+// Continued documents (006): a document written over several pages is several rows, linked
+// by part_of and part_order (`joinDocuments`, `separateDocument`). No row is ever folded
+// into another; a row that is deleted is taken out of its document first (`takeOutOfDocument`).
 import type postgres from "postgres";
 import { toSourceKeys, type Continuity } from "./continuity";
 import { getDb } from "./db";
@@ -398,6 +402,11 @@ export type UpdateResult =
 //    That statement also locks the page's row, so two saves of one page cannot interleave.
 // 2. Recipes that exist are updated; ones without a known id are inserted (e.g. after
 //    undoing a merge); ones no longer sent are deleted (e.g. after a merge).
+// 3. A recipe that goes was merged into the one before it on the page. What the read found
+//    about that one's continuity (lib/continuity.ts) no longer describes the merged text, so
+//    those keys are dropped from its `source` entry and the saved text decides from then on.
+//    `standalone` is kept: that is the visitor's own answer, not something the read found.
+//    A recipe that goes is taken out of any joined document first.
 // Positions follow the order sent. `recipes` is never empty: the caller refuses that.
 export async function updatePageRecipes(update: {
   ownerId: number;
@@ -426,6 +435,8 @@ export async function updatePageRecipes(update: {
       const fromThisPage = tx.json([{ page_id: pageId }]);
       const existing = await tx<{ id: string }[]>`
         select id from recipes where owner = ${ownerId} and source @> ${fromThisPage}
+        order by (select (entry->>'position')::int from jsonb_array_elements(source) as entry
+                  where entry->>'page_id' = ${pageId} limit 1), created_at, id
       `;
       const known = new Set(existing.map((row) => row.id));
 
@@ -464,6 +475,30 @@ export async function updatePageRecipes(update: {
 
       const gone = existing.map((row) => row.id).filter((id) => !recipeIds.includes(id));
       if (gone.length > 0) {
+        // `existing` is in the order the page had before this save: the one a gone recipe
+        // was merged into is the nearest kept one before it.
+        const mergedInto = new Set<string>();
+        let before: string | null = null;
+        for (const row of existing) {
+          if (!gone.includes(row.id)) before = row.id;
+          else if (before !== null) mergedInto.add(before);
+        }
+        for (const id of mergedInto) {
+          await tx`
+            update recipes set source = (
+              select jsonb_agg(
+                case when entry->>'page_id' = ${pageId}
+                  then jsonb_build_object('page_id', entry->'page_id', 'position', entry->'position')
+                    || case when entry->'standalone' = 'true'::jsonb
+                         then '{"standalone": true}'::jsonb else '{}'::jsonb end
+                  else entry end
+              )
+              from jsonb_array_elements(source) as entry
+            )
+            where id = ${id} and owner = ${ownerId}
+          `;
+        }
+        for (const id of gone) await takeOutOfDocument(tx, ownerId, id);
         await tx`delete from recipes where owner = ${ownerId} and id in ${tx(gone)}`;
       }
       return { ok: true, version: moved.version, recipeIds };
@@ -480,7 +515,9 @@ export type SavedPageCard = {
   pageId: string;
   savedAt: Date;
   status: PageStatus;
-  recipes: { id: string; title: string; template: string }[];
+  // `partOf` is the id of the first part of the joined document this one belongs to (its
+  // own id if it is the first), `partOrder` its place in it from 1. Both null if not joined.
+  recipes: { id: string; title: string; template: string; partOf: string | null; partOrder: number | null }[];
 };
 
 // Every page this owner has saved, newest first, each with its recipes in their order on
@@ -492,12 +529,16 @@ export async function listSavedPages(ownerId: number): Promise<SavedPageCard[] |
   if (!sql) return null;
   try {
     const rows = await sql<
-      { page_id: string; saved_at: Date; status: string; id: string | null; title: string | null; template: string | null }[]
+      {
+        page_id: string; saved_at: Date; status: string;
+        id: string | null; title: string | null; template: string | null;
+        part_of: string | null; part_order: number | null;
+      }[]
     >`
       select pages.id as page_id, pages.created_at as saved_at,
              case when pages.status = 'reading' and pages.status_at < now() - ${READING_TIMEOUT}::interval
                   then 'waiting' else pages.status end as status,
-             recipes.id, recipes.title, recipes.template
+             recipes.id, recipes.title, recipes.template, recipes.part_of, recipes.part_order
       from pages left join recipes on recipes.owner = pages.owner
         and recipes.source->0->>'page_id' = pages.id::text
       where pages.owner = ${ownerId}
@@ -510,7 +551,12 @@ export async function listSavedPages(ownerId: number): Promise<SavedPageCard[] |
         card = { pageId: row.page_id, savedAt: row.saved_at, status: asPageStatus(row.status), recipes: [] };
         cards.push(card);
       }
-      if (row.id !== null) card.recipes.push({ id: row.id, title: row.title ?? "", template: row.template ?? "" });
+      if (row.id !== null) {
+        card.recipes.push({
+          id: row.id, title: row.title ?? "", template: row.template ?? "",
+          partOf: row.part_of, partOrder: row.part_order,
+        });
+      }
     }
     return cards;
   } catch {
@@ -638,7 +684,8 @@ class Gone extends Error {}
 // 2. Move each of those pages to its next version. That locks the page, so this cannot
 //    interleave with an auto-save, and another tab still editing the page gets the
 //    "changed somewhere else" answer on its next save instead of bringing the recipe back.
-// 3. Delete the recipe.
+// 3. Take it out of the joined document it is part of, if any, so the other parts keep
+//    their order, then delete the recipe.
 // 4. A page that no other recipe of this owner comes from is deleted too, and its batch
 //    if that is now empty.
 // 5. Database first, then storage: only after the transaction has committed are those
@@ -667,6 +714,7 @@ export async function deleteRecipe(ownerId: number, recipeId: string): Promise<D
       if (pageIds.length > 0) {
         await tx`update pages set version = version + 1 where owner = ${ownerId} and id in ${tx(pageIds)}`;
       }
+      await takeOutOfDocument(tx, ownerId, recipeId);
       const removed = await tx`delete from recipes where id = ${recipeId} and owner = ${ownerId} returning id`;
       if (removed.length === 0) throw new Gone(); // deleted elsewhere while this waited for the page
 
@@ -700,4 +748,191 @@ export async function deleteRecipe(ownerId: number, recipeId: string): Promise<D
 
   await removeFiles(imageKeys);
   return { ok: true, pageDeleted: imageKeys.length > 0 };
+}
+
+// ── Continued documents: parts joined into one document ──────────────────────
+
+// Thrown inside the transaction to undo it when rows changed while it waited.
+class Changed extends Error {}
+
+// Postgres' code for "this would break a unique index".
+function isUniqueViolation(error: unknown): boolean {
+  return typeof error === "object" && error !== null && (error as { code?: unknown }).code === "23505";
+}
+
+// How many times the parts of a document are read while locking them (see below).
+const MOST_PART_READS = 4;
+
+// Take one part out of the joined document it belongs to; nothing happens if it is not in
+// one. The row itself is left unlinked, with its text untouched, ready to stay or be deleted.
+// 1. Lock every part of the document, always in the same order (by id). A join may commit
+//    a new part while this waits for a lock, and the statement that waited does not see
+//    it. So the parts are read again (a new statement sees what has committed) until two
+//    reads in a row agree: then every part is seen and locked, and a later join has to
+//    wait for this to finish. The lock is "for no key update": it holds off other changes
+//    to these rows, but not the foreign-key check of a join that is already under way.
+// 2. Clear this part's link.
+// 3. No part left (it pointed at a document that is gone): done. One part left: it is no
+//    longer a joined document, so its link is cleared too.
+// 4. Otherwise close the gap: the parts left are renumbered from 1, one row at a time,
+//    lowest place first, so the unique index never sees two rows in one place. If the part
+//    taken out was the first, the next one becomes the first and the others point at it
+//    (part_of has no cascade, so this happens before any delete).
+async function takeOutOfDocument(tx: postgres.TransactionSql, ownerId: number, recipeId: string): Promise<boolean> {
+  const [row] = await tx<{ part_of: string | null }[]>`
+    select part_of from recipes where id = ${recipeId} and owner = ${ownerId}
+  `;
+  if (!row || row.part_of === null) return false;
+
+  let parts: { id: string; part_order: number }[] = [];
+  let seen: string | null = null;
+  for (let read = 0; ; read += 1) {
+    parts = await tx<{ id: string; part_order: number }[]>`
+      select id, part_order from recipes
+      where owner = ${ownerId} and part_of = ${row.part_of}
+      order by id
+      for no key update
+    `;
+    const ids = parts.map((part) => part.id).join(" ");
+    if (ids === seen) break;
+    if (read === MOST_PART_READS - 1) throw new Changed(); // it never settled: try again later
+    seen = ids;
+  }
+  // It left the document, or the document changed, while this waited for the lock.
+  if (!parts.some((part) => part.id === recipeId)) throw new Changed();
+
+  await tx`update recipes set part_of = null, part_order = null where id = ${recipeId} and owner = ${ownerId}`;
+
+  const left = parts.filter((part) => part.id !== recipeId).sort((a, b) => a.part_order - b.part_order);
+  if (left.length === 0) return true;
+  if (left.length === 1) {
+    await tx`update recipes set part_of = null, part_order = null where id = ${left[0].id} and owner = ${ownerId}`;
+    return true;
+  }
+  const first = left[0].id;
+  for (const [index, part] of left.entries()) {
+    await tx`
+      update recipes set part_of = ${first}, part_order = ${index + 1}
+      where id = ${part.id} and owner = ${ownerId}
+    `;
+  }
+  return true;
+}
+
+export type JoinResult =
+  | { ok: true; firstId: string; parts: number } // the document's first part, and how many it now has
+  | {
+      ok: false;
+      // different-template: not the same kind of document. same-page: both are on one page.
+      // already-joined: the rest is already part of a joined document. taken: the earlier
+      // part already has a part after it.
+      reason: "not-found" | "different-template" | "same-page" | "already-joined" | "taken" | "unavailable";
+    };
+
+type JoinRefusal = Exclude<JoinResult, { ok: true }>["reason"];
+
+// Thrown inside the transaction to undo it when the join is refused.
+class NoJoin extends Error {
+  constructor(readonly reason: JoinRefusal) {
+    super("no join");
+  }
+}
+
+// Join `restId` (the part that carries on) onto `earlierId` (the part it follows). The
+// visitor asked for this; nothing is ever joined without that.
+// 1. Lock both rows, in the same order every time ("for no key update", as in
+//    takeOutOfDocument). Both must be this owner's: fewer than two rows is "not-found",
+//    the same answer as for ids that do not exist. If a take-out holds the earlier part,
+//    this waits and then reads that part as the take-out left it.
+// 2. Both must be the same kind of document, and on different pages.
+// 3. The rest must not be in a joined document already, as its first part or a later one:
+//    it is separated first.
+// 4. The earlier part becomes the first part of a new joined document (it points at
+//    itself, place 1), unless it is already in one. The rest takes the place after it.
+//    Nothing else in either row changes: text, title and source stay as they are.
+// 5. If the earlier part already has a part after it, that place is taken: the unique
+//    index refuses, also when two joins arrive at once.
+export async function joinDocuments(ownerId: number, restId: string, earlierId: string): Promise<JoinResult> {
+  const sql = getDb();
+  if (!sql) return { ok: false, reason: "unavailable" };
+  if (restId === earlierId) return { ok: false, reason: "not-found" };
+
+  try {
+    return await sql.begin(async (tx): Promise<JoinResult> => {
+      const rows = await tx<
+        { id: string; template: string; part_of: string | null; part_order: number | null; page_id: string | null }[]
+      >`
+        select id, template, part_of, part_order, source->0->>'page_id' as page_id
+        from recipes
+        where owner = ${ownerId} and id in ${tx([restId, earlierId])}
+        order by id
+        for no key update
+      `;
+      const rest = rows.find((row) => row.id === restId);
+      const earlier = rows.find((row) => row.id === earlierId);
+      if (!rest || !earlier) throw new NoJoin("not-found");
+      if (rest.template !== earlier.template) throw new NoJoin("different-template");
+      if (rest.page_id !== null && rest.page_id === earlier.page_id) throw new NoJoin("same-page");
+      if (rest.part_of !== null) throw new NoJoin("already-joined");
+
+      const firstId = earlier.part_of ?? earlier.id;
+      const place = (earlier.part_order ?? 1) + 1;
+      if (earlier.part_of === null) {
+        await tx`update recipes set part_of = ${firstId}, part_order = 1 where id = ${earlier.id} and owner = ${ownerId}`;
+      }
+      await tx`update recipes set part_of = ${firstId}, part_order = ${place} where id = ${rest.id} and owner = ${ownerId}`;
+      return { ok: true, firstId, parts: place };
+    });
+  } catch (error) {
+    if (error instanceof NoJoin) return { ok: false, reason: error.reason };
+    if (isUniqueViolation(error)) return { ok: false, reason: "taken" };
+    console.error("library: joining two documents failed");
+    return { ok: false, reason: "unavailable" };
+  }
+}
+
+export type SeparateResult =
+  | { ok: true; separated: boolean } // separated: false if it was not part of a joined document
+  | { ok: false; reason: "not-found" | "unavailable" };
+
+// Take one part out of its joined document (Undo, "Separate them"). No row is deleted or
+// rebuilt: every part is exactly as it was, with any edits made since. With two parts,
+// both are on their own again; with more, the others stay joined, in order.
+export async function separateDocument(ownerId: number, recipeId: string): Promise<SeparateResult> {
+  const sql = getDb();
+  if (!sql) return { ok: false, reason: "unavailable" };
+  try {
+    return await sql.begin(async (tx): Promise<SeparateResult> => {
+      const [found] = await tx`select 1 from recipes where id = ${recipeId} and owner = ${ownerId}`;
+      if (!found) return { ok: false, reason: "not-found" };
+      return { ok: true, separated: await takeOutOfDocument(tx, ownerId, recipeId) };
+    });
+  } catch (error) {
+    if (!(error instanceof Changed)) console.error("library: separating a document failed");
+    return { ok: false, reason: "unavailable" };
+  }
+}
+
+export type StandaloneResult = { ok: true } | { ok: false; reason: "not-found" | "unavailable" };
+
+// Remember that the visitor said this is not the rest of something else ("Keep separate",
+// "None of these"), so the question is not asked again: one key, `standalone`, in each
+// entry of its `source` (lib/continuity.ts). Nothing else changes.
+export async function markStandalone(ownerId: number, recipeId: string): Promise<StandaloneResult> {
+  const sql = getDb();
+  if (!sql) return { ok: false, reason: "unavailable" };
+  try {
+    const marked = await sql`
+      update recipes set source = coalesce(
+        (select jsonb_agg(entry || '{"standalone": true}'::jsonb) from jsonb_array_elements(source) as entry),
+        source
+      )
+      where id = ${recipeId} and owner = ${ownerId}
+      returning id
+    `;
+    return marked.length > 0 ? { ok: true } : { ok: false, reason: "not-found" };
+  } catch {
+    console.error("library: remembering a standalone document failed");
+    return { ok: false, reason: "unavailable" };
+  }
 }

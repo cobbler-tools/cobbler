@@ -294,5 +294,11 @@ check("source: keys of the wrong type are ignored",
   c.fromSourceEntry({ starts_midway: false, ends_cut_off: true, start_marker: 4, page_number: "2", page_of: 0, page_date: "d".repeat(101), standalone: "yes" }),
   { ...c.NO_CONTINUITY, endsCutOff: true });
 
+// "Keep separate" on a page read before continuity was kept (change 3)
+check("standalone: said on an entry with no other keys", c.saidStandalone({ page_id: "p", position: 1, standalone: true }), true);
+check("standalone: not said", c.saidStandalone({ page_id: "p", position: 1 }), false);
+check("standalone: only true counts", c.saidStandalone({ standalone: "yes" }), false);
+check("standalone: not an entry", c.saidStandalone(null), false);
+
 console.log(`${passed} passed, ${failed} failed`);
 process.exit(failed === 0 ? 0 : 1);

@@ -506,3 +506,10 @@ export function fromSourceEntry(entry: unknown): Continuity | null {
     standalone: kept.standalone === true,
   };
 }
+
+// Whether the visitor said to leave this part alone. Read apart from fromSourceEntry,
+// because it can be said about a page read before continuity was kept, whose entry has no
+// other keys: there, continuityFromText supplies the rest and this supplies `standalone`.
+export function saidStandalone(entry: unknown): boolean {
+  return asRecord(entry)?.standalone === true;
+}

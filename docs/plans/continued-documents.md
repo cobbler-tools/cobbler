@@ -58,15 +58,59 @@ Progress
   - Clear match is as in section 3: cut off and the page just before in the same pick. The
     same title is a ranking reason, not enough to be clear.
   - A line over 200 characters is never searched for a marker.
-- Change 3 must refuse to join, as the rest, a part that is already the first part of a
-  joined document (Roger, 2026-12-31).
-- Change 2 is written and waits for Roger's review and commit: lib/transcribe.ts (the
+- Change 2 is committed (1db384a); Roger read test pages with the new prompt.
+- Change 3 is written and waits for Roger's review and commit: sql/006_document_parts.sql
+  (approved with two added checks: places count from 1; only the first part points at
+  itself), joinDocuments, separateDocument, markStandalone and takeOutOfDocument in
+  lib/library.ts, the three routes under app/api/library/documents/[id]/, the link in the
+  list, and saidStandalone in lib/continuity.ts. pnpm typecheck, pnpm build and pnpm test
+  pass.
+  - 006 has been run, locally and in Neon (Roger, 2026-12-31).
+  - The rolled-back psql checks under Verification were run against the local database
+    with made-up rows, the statements typed out by hand from lib/library.ts, and all gave
+    the expected result: join sets the link and changes nothing else in either row;
+    another owner finds no rows and changes none; a third part takes place 3; a join onto
+    a part that already has one after it is refused by the unique index (23505); the three
+    checks and the foreign key refuse the rows they should; taking out the middle part
+    closes the gap; deleting the first part re-points the rest; separating one of two
+    leaves both on their own and untouched; "keep separate" adds one key; a same-page merge
+    drops what the read found and keeps position and standalone; the list query runs.
+    Nothing was left behind after the rollback.
+  - Not run: the functions themselves through the app, and the two-tab case (a join in
+    one tab while another separates), which needs two sessions and committed rows.
+  - This code needs 006 to have been run: without the two columns "My recipes" cannot
+    load, and every delete, every save after a same-page merge, join and separate answers
+    "try again".
+  - A join refuses, as the rest, any part already in a joined document, its first part
+    included (Roger, 2026-12-31). It is separated first.
+  - A join also refuses two parts on the same page.
+  - Only the two rows being joined are locked. A second join onto the same earlier part,
+    or onto a part that is not the last of its document, is refused by the unique index.
+  - Reviewed once: blocker, fixed. A join committing while a separate or delete on the
+    same document waited for a lock could strand the new part. Taking a part out now
+    reads the document's parts again after locking, until two reads agree, so a part
+    joined meanwhile is seen and renumbered; it copes with no part left; and both
+    functions lock with "for no key update", so a join's foreign-key check no longer
+    deadlocks with a take-out. The fix was traced by hand, not run against a database
+    and not reviewed again (the reviewer's rule is one pass).
+  - After a same-page merge the kept document keeps `standalone` (the visitor's answer)
+    and drops only what the read found.
+  - Renumbering after a part is taken out updates one row at a time, lowest place first
+    (Roger, 2026-12-31).
+  - Separating takes one part out. With two parts both are on their own again; with more,
+    the others stay joined in order.
+  - A same-page merge drops the continuity keys of the document the other was merged
+    into, so the saved text decides from then on (Roger, 2026-12-31). A document that goes
+    in a merge is taken out of any joined document first.
+  - The core's prompt takes the title field's name from the template (Roger, 2026-12-31).
+    The prompt text changed slightly, so a made-up page should be read once more.
+  - "Keep separate" on a page read before change 2 is one key in an entry with no other
+    keys: saidStandalone reads it, beside continuityFromText.
+- Change 2 (committed, 1db384a): lib/transcribe.ts (the
   { page, documents } answer, the core's prompt paragraph, the shape check),
   lib/continuity.ts (reading the answer, the keys kept in source and read back, the length
   cap on plain and readPageNumber that was "Later" 1), lib/library.ts (saveReadRecipes
-  keeps the keys in source), the read route, and the boolean schema type. pnpm typecheck
-  and pnpm build pass; pnpm test passes (132 checks). No page has been read with the new
-  prompt yet: that needs the model key and is Roger's to try, with made-up pages.
+  keeps the keys in source), the read route, and the boolean schema type.
   - Each entry under "documents" is { document, startsMidway, endsCutOff, startMarker?,
     endMarker? }: the template's own shape sits untouched under "document".
   - Titles and markers: a title that is nothing but a marker is left empty and the marker
@@ -104,8 +148,12 @@ Later (minor points left by the third review of change 1; not fixed, by Roger's 
     only while it is given nothing but the model's page-number field.
 12. In one pick, a far page numbered 1 can be the clear match for an untitled page 2;
     nothing requires nearness. Several two-sided cards in one pick give no clear match.
+13. (Change 3) An auto-save after a same-page merge can deadlock with a delete or separate
+    on another page of the same joined document. Postgres stops one of the two; the rows
+    stay consistent and the visitor is asked to try again. No retry is made for them.
+14. (Change 3) saidStandalone has no caller until change 4.
 - The boolean schema type was added in change 2, where it is first used.
-- sql/006_document_parts.sql is not written yet: it is created in change 3.
+- sql/006_document_parts.sql was written in change 3.
 
 Decisions (all settled)
 
@@ -224,6 +272,14 @@ alter table recipes add column if not exists part_order integer;
 -- Both set, or neither.
 alter table recipes add constraint recipes_part_link
   check ((part_of is null) = (part_order is null));
+
+-- Places count from 1.
+alter table recipes add constraint recipes_part_order_from_one
+  check (part_order >= 1);
+
+-- The first part, and only the first part, points at itself.
+alter table recipes add constraint recipes_part_first
+  check ((part_of = id) = (part_order = 1));
 
 -- "The parts of this document, in order."
 create unique index if not exists recipes_part_of on recipes (part_of, part_order) where part_of is not null;

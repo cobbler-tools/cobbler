@@ -70,10 +70,12 @@ function answerSchema(template: Template<unknown>): ObjectSchema {
 }
 
 // The core's paragraph of the prompt, after the template's. `one` is the template's noun
-// for one document. Nothing in it changes what is transcribed, except that a title which
-// is only a marker is not a title.
+// for one document, `title` the name of its title field (its first one-line field, as in
+// documentTitle in lib/review.ts). Nothing in it changes what is transcribed, except that
+// a title which is only a marker is not a title.
 function continuationPrompt(template: Template<unknown>): string {
   const one = template.multiple?.one ?? "document";
+  const title = template.fields.find((spec) => spec.kind === "text")?.key;
   const markers = markerWords(template.continuation)
     .map((marker) => `"${marker}"`)
     .join(", ");
@@ -85,8 +87,10 @@ function continuationPrompt(template: Template<unknown>): string {
     `Set startsMidway to true only if the ${one} clearly begins in the middle, with its beginning on another page. ` +
     `Set endsCutOff to true only if it clearly stops before its end and carries on onto another page. ` +
     `Writers mark this with words such as ${markers}, in any language. ` +
-    `Such a marker is never a title: if the title is nothing but a marker, leave the title empty and put the marker in startMarker, exactly as written. ` +
-    `If the title has words of its own, keep the whole title exactly as written, marker included, and also copy the marker to startMarker. ` +
+    (title === undefined
+      ? `A marker at the start stays in the text where it was written, and is also copied to startMarker. `
+      : `Such a marker is never a "${title}": if the "${title}" is nothing but a marker, leave it empty and put the marker in startMarker, exactly as written. ` +
+        `If the "${title}" has words of its own, keep all of it exactly as written, marker included, and also copy the marker to startMarker. `) +
     `A marker at the end stays in the text where it was written, and is also copied to endMarker. ` +
     `Under "page", report a page number, a total number of pages and a date only if they are written on the paper as such: ` +
     `a quantity, a temperature or a year inside the text is none of these.`
