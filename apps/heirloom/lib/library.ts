@@ -420,3 +420,80 @@ export function duplicateAnswer(copy: SavedCopy): Response {
     { status: 409 },
   );
 }
+
+export type DeleteResult =
+  | { ok: true; pageDeleted: boolean } // pageDeleted: its page and original image went too
+  | { ok: false; reason: "not-found" | "unavailable" };
+
+// Thrown inside the transaction to undo it when the recipe turns out to be gone.
+class Gone extends Error {}
+
+// Delete one recipe.
+// 1. Read which page (or pages) it came from. Not this owner's, or not there: "not-found".
+// 2. Move each of those pages to its next version. That locks the page, so this cannot
+//    interleave with an auto-save, and another tab still editing the page gets the
+//    "changed somewhere else" answer on its next save instead of bringing the recipe back.
+// 3. Delete the recipe.
+// 4. A page that no other recipe of this owner comes from is deleted too, and its batch
+//    if that is now empty.
+// 5. Database first, then storage: only after the transaction has committed are those
+//    pages' images removed. If that fails the image is orphaned, not exposed: no row
+//    points to it, so nothing can serve it. Its key is logged for a later clean-up.
+export async function deleteRecipe(ownerId: number, recipeId: string): Promise<DeleteResult> {
+  const sql = getDb();
+  if (!sql) return { ok: false, reason: "unavailable" };
+
+  let imageKeys: string[];
+  try {
+    imageKeys = await sql.begin(async (tx): Promise<string[]> => {
+      const [recipe] = await tx<{ source: unknown }[]>`
+        select source from recipes where id = ${recipeId} and owner = ${ownerId}
+      `;
+      if (!recipe) throw new Gone();
+      const entries: unknown[] = Array.isArray(recipe.source) ? recipe.source : [];
+      const pageIds = [
+        ...new Set(
+          entries
+            .map((entry) => (typeof entry === "object" && entry !== null ? (entry as Record<string, unknown>).page_id : null))
+            .filter(isUuid),
+        ),
+      ].sort(); // always in the same order, so two deletes cannot wait on each other
+
+      if (pageIds.length > 0) {
+        await tx`update pages set version = version + 1 where owner = ${ownerId} and id in ${tx(pageIds)}`;
+      }
+      const removed = await tx`delete from recipes where id = ${recipeId} and owner = ${ownerId} returning id`;
+      if (removed.length === 0) throw new Gone(); // deleted elsewhere while this waited for the page
+
+      const keys: string[] = [];
+      for (const pageId of pageIds) {
+        const [other] = await tx`
+          select 1 from recipes
+          where owner = ${ownerId} and source @> ${tx.json([{ page_id: pageId }])}
+          limit 1
+        `;
+        if (other) continue;
+        const [page] = await tx<{ image_key: string; batch_id: string }[]>`
+          delete from pages where id = ${pageId} and owner = ${ownerId} returning image_key, batch_id
+        `;
+        if (!page) continue;
+        keys.push(page.image_key);
+        await tx`
+          delete from batches
+          where id = ${page.batch_id} and owner = ${ownerId}
+            and not exists (select 1 from pages where batch_id = ${page.batch_id})
+        `;
+      }
+      return keys;
+    });
+  } catch (error) {
+    if (error instanceof Gone) return { ok: false, reason: "not-found" };
+    console.error("library: deleting a recipe failed");
+    return { ok: false, reason: "unavailable" };
+  }
+
+  for (const key of imageKeys) {
+    if (!(await deleteOriginal(key))) console.error(`library: orphaned image ${key}`);
+  }
+  return { ok: true, pageDeleted: imageKeys.length > 0 };
+}

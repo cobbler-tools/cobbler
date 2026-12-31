@@ -319,6 +319,10 @@ main:has(.keepsake) { max-width: 84rem; }
 .page-card-body .picker-hint { margin: 0 0 var(--space-1); }
 .page-card ol { margin: 0; padding-left: 1.25rem; }
 .page-card li { margin-bottom: calc(var(--space-1) / 2); overflow-wrap: anywhere; }
+.page-card-delete { margin-left: var(--space-2); font-size: 0.85rem; color: var(--color-error); }
+.page-card-delete[aria-disabled="true"] { opacity: 0.6; cursor: progress; }
+.page-card .picker-error { font-size: 0.85rem; }
+h1:focus-visible { outline: 3px solid var(--color-ink); outline-offset: 2px; }
 
 /* "You've already saved this page": the notice and its two choices. */
 .duplicate-notice {

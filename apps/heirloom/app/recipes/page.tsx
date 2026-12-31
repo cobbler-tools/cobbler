@@ -4,12 +4,15 @@
 // 3. Each card keeps a page's recipes together: a small picture of the original (from the
 //    owner-only image route), the saved date in the visitor's time zone, and the recipes
 //    in their order on the page. A recipe's link opens its page, starting on that recipe.
+// 4. Each recipe has "Delete". Deleting a page's last recipe deletes the page and its
+//    original image too; the confirmation says so.
 import type { Metadata } from "next";
 import Link from "next/link";
 import { listSavedPages } from "../../lib/library";
 import { getSession } from "../../lib/session";
 import { getTemplate } from "../../lib/templates";
 import { ThemePicker } from "../theme-picker";
+import { DeleteRecipe } from "./delete-recipe";
 import { LocalDate } from "./local-date";
 import { SignIn } from "./sign-in";
 
@@ -22,7 +25,10 @@ export default async function Recipes() {
   return (
     <main>
       <ThemePicker />
-      <h1>My recipes</h1>
+      {/* Takes focus after a delete, when the button that had it is gone. */}
+      <h1 id="recipes-heading" tabIndex={-1}>
+        My recipes
+      </h1>
       <p className="tagline">
         <Link href="/">Transcribe a new page</Link>
       </p>
@@ -63,13 +69,22 @@ export default async function Recipes() {
                     Saved <LocalDate iso={page.savedAt.toISOString()} />
                   </p>
                   <ol>
-                    {page.recipes.map((recipe) => (
-                      <li key={recipe.id}>
-                        <Link href={`/recipes/${recipe.id}`}>
-                          {recipe.title || `Untitled ${getTemplate(recipe.template)?.multiple?.one ?? "page"}`}
-                        </Link>
-                      </li>
-                    ))}
+                    {page.recipes.map((recipe) => {
+                      const noun = getTemplate(recipe.template)?.multiple?.one ?? "page";
+                      const name = recipe.title || `Untitled ${noun}`;
+                      return (
+                        <li key={recipe.id}>
+                          <Link href={`/recipes/${recipe.id}`}>{name}</Link>
+                          <DeleteRecipe
+                            recipeId={recipe.id}
+                            name={name}
+                            noun={noun}
+                            lastOnPage={page.recipes.length === 1}
+                            focusAfter="recipes-heading"
+                          />
+                        </li>
+                      );
+                    })}
                   </ol>
                 </div>
               </article>

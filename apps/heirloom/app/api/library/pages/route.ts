@@ -99,7 +99,7 @@ export async function POST(request: Request) {
   if (!result.ok) {
     if (result.reason === "plan") return fail(403, "Saving isn't available on your plan yet.");
     if (result.reason === "account") {
-      return fail(403, `Your Heirloom is full: it holds ${result.limit} saved pages. You can still print this page.`);
+      return fail(403, `Your Heirloom is full: it holds ${result.limit} saved pages. Delete one in "My recipes" to save another.`);
     }
     if (result.reason === "global") return fail(503, "Saving is paused for now. You can still print this page.");
     return fail(503, "Saving isn't working right now. Please try again later.");
