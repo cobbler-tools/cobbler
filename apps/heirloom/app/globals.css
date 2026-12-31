@@ -578,6 +578,20 @@ h1:focus-visible,
 .page-card ol { margin: 0; padding-left: 1.25rem; }
 .page-card li { margin-bottom: calc(var(--space-1) / 2); overflow-wrap: anywhere; }
 .page-card-delete { margin-left: var(--space-1); }
+/* Where a page stands (uploading, reading, waiting, needs a look), and a photo's own name. */
+.page-card-name { margin: 0; overflow-wrap: anywhere; }
+.page-card-status {
+  margin: 0;
+  color: var(--md-sys-color-on-surface-variant);
+  font: var(--md-sys-typescale-label-large-weight) var(--md-sys-typescale-label-large-size) / var(--md-sys-typescale-label-large-line-height) var(--md-sys-typescale-label-large-font);
+  letter-spacing: var(--md-sys-typescale-label-large-tracking);
+}
+.page-card .picker-actions { margin: var(--space-1) 0; }
+/* A photo on its way has no picture yet: a quiet box holds its place. */
+.page-card-thumb-empty { background: var(--md-sys-color-surface-container-high); }
+/* "Add photos", above the cards. */
+.add-photos { margin: 0 0 var(--space-3); }
+.add-photos-notice { margin: var(--space-1) 0 0; }
 .page-card .picker-error { font-size: var(--md-sys-typescale-body-small-size); }
 
 /* "You've already saved this page": the notice and its two choices. */

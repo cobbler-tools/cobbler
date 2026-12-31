@@ -1,0 +1,410 @@
+"use client";
+
+// "My recipes", library first: add photos, and watch each one be kept and read.
+// Template-agnostic: the page says which template new photos are read as.
+// 1. "Add photos": a real <label> + <input type="file" multiple>. Several can be picked at
+//    once; they are taken one after another, in the order picked.
+// 2. For each photo (lib/photo-copies.ts): work out its hash, ask the server whether the
+//    visitor already has it, make the three copies, upload them (the page is now kept),
+//    then ask the server to read it. Nothing to press.
+// 3. A photo this browser can't open is skipped with a gentle line; one already kept offers
+//    "Open it" or "Add it again". Neither holds up the rest.
+// 4. Cards: photos still on their way sit on top; below them every kept page, newest first,
+//    with where it stands (waiting, reading, needs a look) or, once read, its recipes.
+// 5. The list follows along: this tab re-reads it after each step, and while any page is
+//    being read somewhere else (another tab or device) it looks again every few seconds.
+// 6. If the day's reading runs out, the rest of the pick is still uploaded and waits.
+// 7. Warn before the tab is closed while photos are still on their way.
+// The server checks the owner on every request; nothing here is trusted by it.
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import type { PageStatus } from "../../lib/library";
+import { hashFile, makeCopies } from "../../lib/photo-copies";
+import { useLeaveWarning } from "../use-auto-save";
+import { DeleteRecipe } from "./delete-recipe";
+import { LocalDate } from "./local-date";
+import { RemovePage } from "./remove-page";
+
+export type LibraryPage = {
+  pageId: string;
+  savedAt: string; // ISO date
+  status: PageStatus;
+  recipes: { id: string; name: string; noun: string }[];
+};
+
+type Duplicate = { pageId: string; recipeId: string | null };
+
+// A photo that is not (or not yet) a page in the list.
+type Item = {
+  key: string;
+  file: File;
+  pick: number; // which pick it came from; one pick is one batch on the server
+  state: "queued" | "preparing" | "uploading" | "kept" | "skipped" | "duplicate" | "not-kept";
+  message?: string; // for "not-kept": the server's own words
+  duplicate?: Duplicate;
+  pageId?: string; // once kept, until the list shows it
+};
+
+type Job = { kind: "photo"; key: string; copy: boolean } | { kind: "read"; pageId: string };
+
+const HEADING_ID = "recipes-heading";
+const WATCH_EVERY_MS = 5000;
+
+const STATUS_WORDS: Record<Exclude<PageStatus, "ready">, string> = {
+  waiting: "Waiting to be read",
+  reading: "Reading…",
+  needs_look: "Needs a look",
+};
+
+const ITEM_WORDS: Record<Item["state"], string> = {
+  queued: "Waiting its turn",
+  preparing: "Getting ready…",
+  uploading: "Uploading…",
+  kept: "Reading…",
+  skipped: "We couldn't open this photo here. A JPG or a screenshot of it will work.",
+  duplicate: "Already in your Heirloom.",
+  "not-kept": "That photo couldn't be kept just now. Please try it again in a little while.",
+};
+
+async function readJson(response: Response): Promise<Record<string, unknown>> {
+  try {
+    const body: unknown = await response.json();
+    return typeof body === "object" && body !== null ? (body as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function readDuplicate(value: unknown): Duplicate | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { pageId, recipeId } = value as Record<string, unknown>;
+  if (typeof pageId !== "string") return null;
+  return { pageId, recipeId: typeof recipeId === "string" ? recipeId : null };
+}
+
+export function Library({ pages, templateId }: { pages: LibraryPage[]; templateId: string }) {
+  const router = useRouter();
+
+  const [items, setItems] = useState<Item[]>([]);
+  const [reading, setReading] = useState<string[]>([]); // pages this tab is having read right now
+  const [working, setWorking] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [announcement, setAnnouncement] = useState("");
+
+  // The work list and its bookkeeping live in refs: the loop below outlives any one render.
+  const itemsRef = useRef<Item[]>([]);
+  const jobs = useRef<Job[]>([]);
+  const running = useRef(false);
+  const picks = useRef(0);
+  const batches = useRef(new Map<number, string>()); // pick → the server's batch id
+  const readingPaused = useRef(false); // the day's reading ran out during this run
+
+  function update(next: Item[]) {
+    itemsRef.current = next;
+    setItems(next);
+  }
+  function patch(key: string, change: Partial<Item>) {
+    update(itemsRef.current.map((item) => (item.key === key ? { ...item, ...change } : item)));
+  }
+  function dismiss(key: string) {
+    update(itemsRef.current.filter((item) => item.key !== key));
+  }
+
+  // A kept photo leaves the top of the list once the list itself shows its page.
+  useEffect(() => {
+    const listed = new Set(pages.map((page) => page.pageId));
+    const next = itemsRef.current.filter((item) => !(item.pageId && listed.has(item.pageId)));
+    if (next.length !== itemsRef.current.length) update(next);
+  }, [pages]);
+
+  // Follow pages being read somewhere else, and catch up when the tab is looked at again.
+  const readingElsewhere = !working && pages.some((page) => page.status === "reading");
+  useEffect(() => {
+    if (!readingElsewhere) return;
+    const timer = window.setInterval(() => router.refresh(), WATCH_EVERY_MS);
+    return () => window.clearInterval(timer);
+  }, [readingElsewhere, router]);
+  useEffect(() => {
+    const catchUp = () => {
+      if (document.visibilityState === "visible" && !running.current) router.refresh();
+    };
+    document.addEventListener("visibilitychange", catchUp);
+    return () => document.removeEventListener("visibilitychange", catchUp);
+  }, [router]);
+
+  useLeaveWarning(working);
+
+  // Stop the rest of the photos (the Heirloom is full, or the sign-in has ended).
+  function stopPhotos(message: string) {
+    jobs.current = jobs.current.filter((job) => job.kind !== "photo");
+    update(itemsRef.current.filter((item) => item.state !== "queued"));
+    setNotice(message);
+  }
+
+  // Ask the server to read one kept page. It reads its own stored copy; nothing is sent.
+  async function readPage(pageId: string) {
+    setReading((ids) => [...ids, pageId]);
+    try {
+      const response = await fetch(`/api/library/pages/${pageId}/read`, { method: "POST" });
+      const body = await readJson(response);
+      if (body.status === "waiting") readingPaused.current = true; // the rest of this run only uploads
+      if (response.status === 401) stopPhotos("Please sign in again to keep adding photos.");
+    } catch {
+      // Offline, or the tab is closing. The page is kept; it stays as the server last saw it.
+    } finally {
+      setReading((ids) => ids.filter((id) => id !== pageId));
+      router.refresh();
+    }
+  }
+
+  async function addPhoto(job: Extract<Job, { kind: "photo" }>) {
+    const item = itemsRef.current.find((candidate) => candidate.key === job.key);
+    if (!item) return; // dismissed while it waited
+    patch(item.key, { state: "preparing", duplicate: undefined, message: undefined });
+
+    let hash: string;
+    try {
+      hash = await hashFile(item.file);
+    } catch {
+      patch(item.key, { state: "skipped" });
+      return;
+    }
+
+    // Already kept? Asked before the heavier work. The upload asks again, so a miss here is harmless.
+    if (!job.copy) {
+      try {
+        const response = await fetch("/api/library/duplicates", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ hash }),
+        });
+        const duplicate = readDuplicate((await readJson(response)).duplicate);
+        if (duplicate) {
+          patch(item.key, { state: "duplicate", duplicate });
+          return;
+        }
+      } catch {
+        // carry on: the upload checks too
+      }
+    }
+
+    const copies = await makeCopies(item.file);
+    if (!copies) {
+      patch(item.key, { state: "skipped" });
+      return;
+    }
+
+    patch(item.key, { state: "uploading" });
+    const form = new FormData();
+    form.append("print", copies.print, "print.jpg");
+    form.append("thumb", copies.thumbnail, "thumb.jpg");
+    form.append("model", copies.model, "model.jpg");
+    form.append("hash", hash);
+    form.append("template", templateId);
+    form.append("name", item.file.name);
+    const batch = batches.current.get(item.pick);
+    if (batch) form.append("batch", batch);
+    if (job.copy) form.append("copy", "1");
+
+    let response: Response;
+    try {
+      response = await fetch("/api/library/pages", { method: "POST", body: form });
+    } catch {
+      patch(item.key, { state: "not-kept" });
+      return;
+    }
+    const body = await readJson(response);
+
+    if (response.status === 409) {
+      const duplicate = readDuplicate(body.duplicate);
+      patch(item.key, duplicate ? { state: "duplicate", duplicate } : { state: "not-kept" });
+      return;
+    }
+    if (!response.ok || typeof body.pageId !== "string") {
+      const message = typeof body.error === "string" ? body.error : undefined;
+      if (response.status === 401) {
+        patch(item.key, { state: "not-kept", message: "Please sign in again to keep adding photos." });
+        stopPhotos("Please sign in again to keep adding photos.");
+        router.refresh(); // brings the sign-in back
+      } else if (body.reason === "full" || body.reason === "plan" || body.reason === "paused") {
+        dismiss(item.key);
+        stopPhotos(message ?? ITEM_WORDS["not-kept"]);
+      } else {
+        patch(item.key, { state: "not-kept", message });
+      }
+      return;
+    }
+
+    if (typeof body.batchId === "string") batches.current.set(item.pick, body.batchId);
+    patch(item.key, { state: "kept", pageId: body.pageId });
+    router.refresh();
+    if (!readingPaused.current) await readPage(body.pageId);
+  }
+
+  // One thing at a time, in order, until the list is empty.
+  async function run() {
+    if (running.current) return;
+    running.current = true;
+    setWorking(true);
+    try {
+      for (let job = jobs.current.shift(); job; job = jobs.current.shift()) {
+        if (job.kind === "photo") await addPhoto(job);
+        else await readPage(job.pageId);
+      }
+    } finally {
+      running.current = false;
+      readingPaused.current = false;
+      setWorking(false);
+      setAnnouncement("All done.");
+      router.refresh();
+    }
+  }
+
+  function handlePick(event: React.ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(event.target.files ?? []);
+    event.target.value = ""; // so the same photo can be picked again later
+    if (files.length === 0) return;
+
+    const pick = ++picks.current;
+    const added: Item[] = files.map((file, index) => ({ key: `${pick}-${index}`, file, pick, state: "queued" }));
+    update([...itemsRef.current, ...added]);
+    jobs.current.push(...added.map((item): Job => ({ kind: "photo", key: item.key, copy: false })));
+    setNotice(null);
+    setAnnouncement(files.length === 1 ? "Adding 1 photo." : `Adding ${files.length} photos.`);
+    void run();
+  }
+
+  function addAgain(key: string) {
+    patch(key, { state: "queued", duplicate: undefined });
+    jobs.current.push({ kind: "photo", key, copy: true });
+    void run();
+  }
+
+  function readAgain(pageId: string) {
+    if (jobs.current.some((job) => job.kind === "read" && job.pageId === pageId)) return;
+    jobs.current.push({ kind: "read", pageId });
+    void run();
+  }
+
+  const nothingYet = pages.length === 0 && items.length === 0;
+
+  return (
+    <>
+      <section className="picker add-photos" aria-labelledby="add-photos-label">
+        <label id="add-photos-label" htmlFor="add-photos">
+          Add photos
+        </label>
+        <p id="add-photos-hint" className="picker-hint">
+          Photos or scans of handwritten pages. Pick as many as you like: each one is kept, then read for you.
+        </p>
+        <input
+          id="add-photos"
+          type="file"
+          accept="image/*"
+          multiple
+          aria-describedby="add-photos-hint"
+          onChange={handlePick}
+        />
+        {notice && (
+          <p className="picker-hint add-photos-notice" role="status">
+            {notice}
+          </p>
+        )}
+        <p className="visually-hidden" aria-live="polite">
+          {announcement}
+        </p>
+      </section>
+
+      {nothingYet && <p>Nothing here yet. Add photos of handwritten pages, and they&apos;ll be kept and read for you.</p>}
+
+      {!nothingYet && (
+        <ul className="page-cards">
+          {items.map((item) => (
+            <li key={item.key}>
+              <article className="page-card">
+                <div className="page-card-thumb page-card-thumb-empty" aria-hidden="true" />
+                <div className="page-card-body">
+                  <p className="page-card-name">{item.file.name}</p>
+                  <p className="page-card-status">{item.message ?? ITEM_WORDS[item.state]}</p>
+                  {(item.state === "duplicate" || item.state === "skipped" || item.state === "not-kept") && (
+                    <div className="picker-actions">
+                      {item.state === "duplicate" && item.duplicate && (
+                        <Link
+                          className="button button-tonal"
+                          href={item.duplicate.recipeId ? `/recipes/${item.duplicate.recipeId}` : "/recipes"}
+                          onClick={() => dismiss(item.key)}
+                        >
+                          Open it
+                        </Link>
+                      )}
+                      {item.state === "duplicate" && (
+                        <button type="button" className="button button-text" onClick={() => addAgain(item.key)}>
+                          Add it again
+                        </button>
+                      )}
+                      <button type="button" className="button button-text" onClick={() => dismiss(item.key)}>
+                        Dismiss
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </article>
+            </li>
+          ))}
+
+          {pages.map((page) => {
+            const status: PageStatus = reading.includes(page.pageId) ? "reading" : page.status;
+            return (
+              <li key={page.pageId}>
+                <article className="page-card">
+                  {/* Decorative: the words beside it say what the page is. The route checks the
+                      owner, so next/image (which fetches without the cookie) can't be used. */}
+                  <img
+                    className="page-card-thumb"
+                    src={`/api/library/pages/${page.pageId}/image?size=thumb`}
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                  />
+                  <div className="page-card-body">
+                    <p className="picker-hint">
+                      Saved <LocalDate iso={page.savedAt} />
+                    </p>
+                    {status !== "ready" && <p className="page-card-status">{STATUS_WORDS[status]}</p>}
+                    {(status === "waiting" || status === "needs_look") && (
+                      <div className="picker-actions">
+                        {status === "needs_look" && (
+                          <button type="button" className="button button-tonal" onClick={() => readAgain(page.pageId)}>
+                            Try reading again
+                          </button>
+                        )}
+                        <RemovePage pageId={page.pageId} focusAfter={HEADING_ID} />
+                      </div>
+                    )}
+                    {page.recipes.length > 0 && (
+                      <ol>
+                        {page.recipes.map((recipe) => (
+                          <li key={recipe.id}>
+                            <Link href={`/recipes/${recipe.id}`}>{recipe.name}</Link>
+                            <DeleteRecipe
+                              recipeId={recipe.id}
+                              name={recipe.name}
+                              noun={recipe.noun}
+                              lastOnPage={page.recipes.length === 1}
+                              focusAfter={HEADING_ID}
+                            />
+                          </li>
+                        ))}
+                      </ol>
+                    )}
+                  </div>
+                </article>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </>
+  );
+}

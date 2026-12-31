@@ -1,18 +1,19 @@
-// "My recipes": everything the signed-in visitor has saved, as one card per saved page.
+// "My recipes": the library. Everything the signed-in visitor has kept, one card per page.
 // 1. Signed out: the email gate. Nothing is read from the library.
-// 2. Signed in: the visitor's own pages only (the query names the owner), newest first.
+// 2. Signed in: the visitor's own pages only (the query names the owner), newest first,
+//    handed to the list (library.tsx), which also adds photos and follows their progress.
 // 3. Each card keeps a page's recipes together: a small picture of the original (from the
-//    owner-only image route), the saved date in the visitor's time zone, and the recipes
-//    in their order on the page. A recipe's link opens its page, starting on that recipe.
+//    owner-only image route), the saved date in the visitor's time zone, and either where
+//    the page stands or its recipes in their order on the page. A recipe's link opens its
+//    page, starting on that recipe.
 // 4. Each recipe has "Delete". Deleting a page's last recipe deletes the page and its
-//    original image too; the confirmation says so.
+//    images too; the confirmation says so.
 import type { Metadata } from "next";
 import Link from "next/link";
 import { listSavedPages } from "../../lib/library";
 import { getSession } from "../../lib/session";
-import { getTemplate } from "../../lib/templates";
-import { DeleteRecipe } from "./delete-recipe";
-import { LocalDate } from "./local-date";
+import { getTemplate, templates } from "../../lib/templates";
+import { Library } from "./library";
 import { SignIn } from "./sign-in";
 
 export const metadata: Metadata = { title: "My recipes · Heirloom" };
@@ -42,53 +43,19 @@ export default async function Recipes() {
         <p role="alert">Your recipes can&apos;t be shown right now. Please try again later.</p>
       )}
 
-      {pages && pages.length === 0 && (
-        <p>
-          Nothing saved yet. Transcribe a page, then choose &quot;Save to my Heirloom&quot; on its keepsake.
-        </p>
-      )}
-
-      {pages && pages.length > 0 && (
-        <ul className="page-cards">
-          {pages.map((page) => (
-            <li key={page.pageId}>
-              <article className="page-card">
-                {/* Decorative: the recipes' names beside it say what the page is. The route
-                    checks the owner, so next/image (which fetches without the cookie) can't be used. */}
-                <img
-                  className="page-card-thumb"
-                  src={`/api/library/pages/${page.pageId}/image`}
-                  alt=""
-                  loading="lazy"
-                  decoding="async"
-                />
-                <div className="page-card-body">
-                  <p className="picker-hint">
-                    Saved <LocalDate iso={page.savedAt.toISOString()} />
-                  </p>
-                  <ol>
-                    {page.recipes.map((recipe) => {
-                      const noun = getTemplate(recipe.template)?.multiple?.one ?? "page";
-                      const name = recipe.title || `Untitled ${noun}`;
-                      return (
-                        <li key={recipe.id}>
-                          <Link href={`/recipes/${recipe.id}`}>{name}</Link>
-                          <DeleteRecipe
-                            recipeId={recipe.id}
-                            name={name}
-                            noun={noun}
-                            lastOnPage={page.recipes.length === 1}
-                            focusAfter="recipes-heading"
-                          />
-                        </li>
-                      );
-                    })}
-                  </ol>
-                </div>
-              </article>
-            </li>
-          ))}
-        </ul>
+      {pages && (
+        <Library
+          templateId={templates[0].id}
+          pages={pages.map((page) => ({
+            pageId: page.pageId,
+            savedAt: page.savedAt.toISOString(),
+            status: page.status,
+            recipes: page.recipes.map((recipe) => {
+              const noun = getTemplate(recipe.template)?.multiple?.one ?? "page";
+              return { id: recipe.id, name: recipe.title || `Untitled ${noun}`, noun };
+            }),
+          }))}
+        />
       )}
     </main>
   );
