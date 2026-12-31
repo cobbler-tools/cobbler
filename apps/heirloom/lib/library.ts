@@ -6,6 +6,7 @@
 // Every statement names the owner (the signed-in email's id, from the session, never from
 // the request), so one account can never read or change another's rows.
 import type postgres from "postgres";
+import { toSourceKeys, type Continuity } from "./continuity";
 import { getDb } from "./db";
 import {
   isPlan,
@@ -223,14 +224,18 @@ export async function endReading(ownerId: number, pageId: string, status: "waiti
 // then the defensive rebuild every stored recipe goes through, and a title worked out here.
 // Only a page still "reading" is changed, so a page deleted or claimed again meanwhile is
 // left alone. Returns the new recipes' ids in page order, or null if nothing was saved.
+// `continuity` (lib/continuity.ts) is what the read found about each document, in the same
+// order: it is kept in the document's `source` entry, beside page_id and position.
 export async function saveReadRecipes(
   ownerId: number,
   pageId: string,
   template: Template<unknown>,
   documents: unknown[],
+  continuity: Continuity[],
 ): Promise<string[] | null> {
   const sql = getDb();
   if (!sql || documents.length === 0 || documents.length > MAX_RECIPES_PER_PAGE) return null;
+  if (continuity.length !== documents.length) return null;
 
   const recipes: NewRecipe[] = [];
   for (const document of toReviewDocuments(template.fields, documents, pageId, template.words)) {
@@ -254,7 +259,7 @@ export async function saveReadRecipes(
 
       const recipeIds: string[] = [];
       for (const [index, recipe] of recipes.entries()) {
-        const source = [{ page_id: pageId, position: index + 1 }];
+        const source = [{ page_id: pageId, position: index + 1, ...toSourceKeys(continuity[index]) }];
         const [row] = await tx<{ id: string }[]>`
           insert into recipes (owner, template, title, fields, language, layout, source)
           values (

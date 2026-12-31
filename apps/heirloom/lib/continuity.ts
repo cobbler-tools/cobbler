@@ -8,6 +8,8 @@
 //    read; for pages read earlier it is worked out from the saved text, never by re-reading.
 // 3. Ranking: for a part that looks like the rest of something, which other parts it most
 //    likely follows. The visitor always decides; nothing is ever joined or preselected here.
+// 4. Reading and storing: what the model reported about a page becomes a Continuity, and a
+//    Continuity becomes the keys kept in the part's `source` entry, and back.
 // Titles are never changed: a title is shown and saved exactly as written. A title without
 // its marker exists only for comparing two parts.
 import { asLines, asSections, documentTitle, fieldText, type SavedFields } from "./review";
@@ -50,9 +52,14 @@ const AFTER_A_MARKER = new Set([
 
 // Text reduced to what matters for comparing: lower case, no accents, brackets, quotation
 // marks or full stops, plain apostrophes inside words only, single spaces.
-// "(SUITE.)", "“suite”" and "suite" come out the same.
+// "(SUITE.)", "“suite”" and "suite" come out the same. Only the first 400 characters are
+// looked at: nothing compared here (a title, a marker, a date) is longer, and the patterns
+// below are slow on very long text.
+const LONGEST_COMPARED = 400;
+
 export function plain(text: string): string {
   return text
+    .slice(0, LONGEST_COMPARED)
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
@@ -86,6 +93,13 @@ export function allMarkers(template?: { markers?: Markers; onward?: Markers }): 
   const either = plainList([COMMON_MARKERS, template?.markers]);
   const onward = plainList([COMMON_ONWARD_MARKERS, template?.onward]);
   return { either, onward, all: [...new Set([...either, ...onward])].sort((a, b) => b.length - a.length) };
+}
+
+// The same markers exactly as listed ("T.S.V.P.", "à suivre"), without repeats: examples
+// for the model's prompt, so it knows what a marker looks like.
+export function markerWords(template?: { markers?: Markers; onward?: Markers }): string[] {
+  const lists = [COMMON_MARKERS, template?.markers, COMMON_ONWARD_MARKERS, template?.onward];
+  return [...new Set(lists.flatMap((markers) => Object.values(markers ?? {}).flat()))];
 }
 
 // Whether `words` (already plain) is a marker and nothing else: the marker itself,
@@ -181,7 +195,11 @@ export const NO_CONTINUITY: Continuity = {
 // A page number as written on the paper: "2", "p. 2", "- 2 -", "page 2 of 3", "2/3",
 // "page 2 sur 3". Null if no number can be read from it. `of` may come separately.
 // A total is only a total when the paper says so: "p. 10-11" is page 10, not 10 of 11.
+// A page number is a few characters: anything over 40 is not read.
+const LONGEST_PAGE_NUMBER = 40;
+
 export function readPageNumber(written: string, writtenOf = ""): { number: number; of: number | null } | null {
+  if (written.length > LONGEST_PAGE_NUMBER || writtenOf.length > LONGEST_PAGE_NUMBER) return null;
   const words = plain(written);
   const withTotal = /(\d+) ?(?:\/|of|de|sur) ?(\d+)/.exec(words);
   const number = Number(withTotal?.[1] ?? /\d+/.exec(words)?.[0] ?? NaN);
@@ -395,4 +413,96 @@ export function rankCandidates(rest: Part, others: Part[]): { candidates: Candid
 
   const candidates = scored.slice(0, MOST_CANDIDATES).map(({ part, reasons }) => ({ part, reasons }));
   return { candidates, clear: clear ? { part: clear.part, reasons: clear.reasons } : null };
+}
+
+// ── 4. Reading and storing ───────────────────────────────────────────────────
+
+const LONGEST_DATE = 100;
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+}
+
+// A piece of text the model may leave out: "" if left out, null if it is not text.
+function optionalText(value: unknown): string | null {
+  if (value === undefined || value === null) return "";
+  return typeof value === "string" ? value.trim() : null;
+}
+
+// What the model reported when it read a page, as a Continuity. The answer is untrusted:
+// null if it is not in the shape asked for (lib/transcribe.ts then refuses the whole answer).
+// - `page`: { number?, of?, date? }, each as written on the paper. May be left out.
+// - `flags`, for one document: { startsMidway, endsCutOff, startMarker?, endMarker? }.
+// Text that is too long to be what it claims (a marker over 200 characters, a page number
+// over 40) is dropped, not kept; a date is cut at 100 characters.
+export function continuityFromAnswer(page: unknown, flags: unknown): Continuity | null {
+  const paper = page === undefined || page === null ? {} : asRecord(page);
+  const said = asRecord(flags);
+  if (!paper || !said) return null;
+  if (typeof said.startsMidway !== "boolean" || typeof said.endsCutOff !== "boolean") return null;
+
+  const [number, of, date] = [optionalText(paper.number), optionalText(paper.of), optionalText(paper.date)];
+  const [startMarker, endMarker] = [optionalText(said.startMarker), optionalText(said.endMarker)];
+  if (number === null || of === null || date === null || startMarker === null || endMarker === null) return null;
+
+  const read = readPageNumber(number, of);
+  return {
+    startsMidway: said.startsMidway,
+    endsCutOff: said.endsCutOff,
+    startMarker: startMarker.length > LONGEST_LINE ? "" : startMarker,
+    endMarker: endMarker.length > LONGEST_LINE ? "" : endMarker,
+    pageNumber: read?.number ?? null,
+    pageOf: read?.of ?? null,
+    pageDate: date.slice(0, LONGEST_DATE),
+    standalone: false,
+  };
+}
+
+// The keys a part's `source` entry carries beside page_id and position. starts_midway and
+// ends_cut_off are always written, so their presence says "continuity was recorded when
+// this page was read"; the others only when there is something to say.
+export type SourceKeys = {
+  starts_midway: boolean;
+  ends_cut_off: boolean;
+  start_marker?: string;
+  end_marker?: string;
+  page_number?: number;
+  page_of?: number;
+  page_date?: string;
+  standalone?: true;
+};
+
+export function toSourceKeys(known: Continuity): SourceKeys {
+  return {
+    starts_midway: known.startsMidway,
+    ends_cut_off: known.endsCutOff,
+    ...(known.startMarker !== "" && { start_marker: known.startMarker }),
+    ...(known.endMarker !== "" && { end_marker: known.endMarker }),
+    ...(known.pageNumber !== null && { page_number: known.pageNumber }),
+    ...(known.pageOf !== null && { page_of: known.pageOf }),
+    ...(known.pageDate !== "" && { page_date: known.pageDate }),
+    ...(known.standalone && { standalone: true as const }),
+  };
+}
+
+// The Continuity kept in a `source` entry. Null if none was recorded: the page was read
+// before continuity was kept, and continuityFromText is used instead. The entry comes from
+// the database, but is read as carefully as anything else: a key of the wrong type is ignored.
+export function fromSourceEntry(entry: unknown): Continuity | null {
+  const kept = asRecord(entry);
+  if (!kept || typeof kept.starts_midway !== "boolean" || typeof kept.ends_cut_off !== "boolean") return null;
+  const text = (value: unknown, longest: number) =>
+    typeof value === "string" && value.length <= longest ? value : "";
+  const count = (value: unknown) =>
+    typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 999 ? value : null;
+  return {
+    startsMidway: kept.starts_midway,
+    endsCutOff: kept.ends_cut_off,
+    startMarker: text(kept.start_marker, LONGEST_LINE),
+    endMarker: text(kept.end_marker, LONGEST_LINE),
+    pageNumber: count(kept.page_number),
+    pageOf: count(kept.page_of),
+    pageDate: text(kept.page_date, LONGEST_DATE),
+    standalone: kept.standalone === true,
+  };
 }

@@ -8,6 +8,7 @@ export type TemplateId = "recipe";
 // The small subset of JSON Schema that templates use to describe their fields.
 export type FieldSchema =
   | { type: "string"; enum?: string[]; description?: string }
+  | { type: "boolean"; description?: string } // used only by the core's own fields (lib/transcribe.ts)
   | { type: "array"; items: FieldSchema; description?: string }
   | ObjectSchema;
 

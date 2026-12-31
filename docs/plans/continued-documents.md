@@ -34,10 +34,12 @@ Amendments (Roger, 2026-12-31)
 
 Progress
 
-- Change 1 is written and waits for Roger's review and commit: lib/continuity.ts (new),
+- Change 1 is done and committed (d544451): lib/continuity.ts (new),
   continuation on Template in lib/templates/types.ts, the recipe's markers in
-  lib/templates/recipe.ts. Nothing calls it yet. pnpm typecheck and pnpm build pass; the
-  made-up-data test passes (105 checks; it is run from outside the repo, not committed).
+  lib/templates/recipe.ts. pnpm typecheck and pnpm build passed; the made-up-data test
+  passed (105 checks).
+- The test is in the repo: lib/continuity.test.mjs, run with pnpm test (plain node, no
+  dependency).
 - Reviewed three times. The first review's 14 points are fixed. Settled with Roger after
   the second review:
   - Markers are of two kinds. "markers" may begin the rest or end what came before
@@ -46,8 +48,8 @@ Progress
     make a title "start mid-way". The template field is continuation: { markers?, onward? };
     the recipe adds only onward "see page" / "voir page".
   - An onward marker in a title is ignored: it does not make the part end cut off.
-  - End detection is section 2's last line only, with one addition: the document's last
-    written line is nothing but a marker, or closes with one in brackets. Lines and fields the visitor added
+  - End detection is as in section 2: the document's last written line is nothing but a
+    marker, or closes with one in brackets. Lines and fields the visitor added
     are not the writer's and are left out.
   - A page number alone asks the question only if the part has no title, or shares its
     title with a part on another page.
@@ -58,16 +60,27 @@ Progress
   - A line over 200 characters is never searched for a marker.
 - Change 3 must refuse to join, as the rest, a part that is already the first part of a
   joined document (Roger, 2026-12-31).
-- Sections 1 and 2 below still carry two superseded lines (the recipe getting "suite"; no
-  title meaning a continuation). The amendments and the points above override them.
+- Change 2 is written and waits for Roger's review and commit: lib/transcribe.ts (the
+  { page, documents } answer, the core's prompt paragraph, the shape check),
+  lib/continuity.ts (reading the answer, the keys kept in source and read back, the length
+  cap on plain and readPageNumber that was "Later" 1), lib/library.ts (saveReadRecipes
+  keeps the keys in source), the read route, and the boolean schema type. pnpm typecheck
+  and pnpm build pass; pnpm test passes (132 checks). No page has been read with the new
+  prompt yet: that needs the model key and is Roger's to try, with made-up pages.
+  - Each entry under "documents" is { document, startsMidway, endsCutOff, startMarker?,
+    endMarker? }: the template's own shape sits untouched under "document".
+  - Titles and markers: a title that is nothing but a marker is left empty and the marker
+    goes in startMarker (section 1). A title with words of its own is kept whole, marker
+    included, and the marker is also copied to startMarker (titles stay as written). A
+    marker at the end stays in the text and is also copied to endMarker.
+  - In source, starts_midway and ends_cut_off are always written for a newly read page, so
+    their presence says continuity was recorded; the other keys only when there is
+    something to say. A document inserted later by auto-save (after undoing a same-page
+    merge) has no keys and is treated like a page read before change 2.
 
 Later (minor points left by the third review of change 1; not fixed, by Roger's decision)
 
-1. plain and readPageNumber have no length cap and are slow on very long input (about 2 s
-   at 32,000 characters). titleWithoutMarker returns an over-long title at full length, so
-   the ranking functions inherit this. Harmless today: nothing calls them and the saved
-   title is capped at 300 characters. Cap the input before change 2 or 3 passes them the
-   model's page field or a title taken from the fields.
+1. (Moved into change 2: the length cap on plain and readPageNumber.)
 2. "Tarte au sucre (2) (suite)" compares as "Tarte au sucre (2)": a page reference before
    the marker is not dropped. "(suite) (2)" works.
 3. Any number in closing brackets is taken as a page reference when comparing: "Gateau
@@ -79,7 +92,7 @@ Later (minor points left by the third review of change 1; not fixed, by Roger's 
    "Cont"), through documentTitle. Computed only, never saved.
 6. An old page titled "Tarte au sucre (2)" is never asked about: pages read before change
    2 have no stored page number, and dropping the page reference is for comparing only.
-   Open question for Roger: is that intended?
+   Intended for now (Roger, 2026-12-31).
 7. A page reference is not dropped from a title that is over 200 characters only because
    of surrounding spaces. One comment line in continuity.ts is over-long.
 8. "Makes 12 (see page 4)" as a last line reads as cut off; so does a bare "cont" or "Over".
@@ -91,7 +104,7 @@ Later (minor points left by the third review of change 1; not fixed, by Roger's 
     only while it is given nothing but the model's page-number field.
 12. In one pick, a far page numbered 1 can be the clear match for an untitled page 2;
     nothing requires nearness. Several two-sided cards in one pick give no clear match.
-- The boolean schema type moves to change 2, where it is first used.
+- The boolean schema type was added in change 2, where it is first used.
 - sql/006_document_parts.sql is not written yet: it is created in change 3.
 
 Decisions (all settled)
@@ -125,8 +138,9 @@ How it works
   keeps an empty title.
 - Markers: a short list for any document in lib/continuity.ts (continued, cont'd, à suivre …)
   plus the template's own, by language, in a new optional field on Template:
-  continuation: { markers: { en: [...], fr: [...] } }. Recipe gets suite, (suite), voir page …;
-  a letter template would bring over, PTO, T.S.V.P., tournez s.v.p.
+  continuation: { markers?: { en: [...] }, onward?: { fr: [...] } }. The general words
+  (suite, cont'd, see over, T.S.V.P. …) are in the common list; the recipe adds only
+  "see page" / "voir page"; a letter template would add only words of its own.
 - FieldSchema gains { type: "boolean" } (core type, used only by the core's own fields).
 - The answer's new parts are shape-checked by the core like everything else from the model.
 
@@ -134,9 +148,10 @@ How it works
 
 Worked out from the saved text whenever it is needed, never written back:
 - continuation: the title is nothing but a marker (ignoring case, accents, brackets and a full
-  stop), or the document has no title;
-- continues: the last line of the document (last line of its last block, or of its long text)
-  is nothing but a marker.
+  stop), or ends with one set apart ("Tarte au sucre (suite)"). A missing title alone is
+  not a sign;
+- continues: the last written line of the document (last line of its last block, or of its
+  long text) is nothing but a marker, or closes with one in brackets.
   The saved text is not touched: "(SUITE)" stays where it is on that page's keepsake.
 
 3. Matching (lib/continuity.ts, pure functions, template-agnostic)

@@ -8,7 +8,8 @@
 //    If the cap says no, the page goes back to waiting and the answer says so: it will be
 //    read on a later visit.
 // 4. The model call (lib/transcribe.ts) on the stored model copy.
-// 5. Save the recipes on the server and mark the page ready. Nothing to press.
+// 5. Save the recipes on the server, with what the read found about each one's continuity
+//    (does it carry on from or onto another page), and mark the page ready. Nothing to press.
 // 6. If anything did not work out, give the reserved page back, and mark the page as needing
 //    a look (or waiting again, if the model was only busy).
 import { refundPage, reservePage, visitorId } from "../../../../../../lib/free-pages";
@@ -88,7 +89,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       return answer(502, "needs_look", NEEDS_LOOK);
     }
 
-    const recipeIds = await saveReadRecipes(session.emailId, id, template, result.documents);
+    const recipeIds = await saveReadRecipes(session.emailId, id, template, result.documents, result.continuity);
     if (!recipeIds) return answer(502, "needs_look", NEEDS_LOOK);
 
     succeeded = true;

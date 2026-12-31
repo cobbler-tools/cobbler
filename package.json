@@ -6,6 +6,7 @@
     "dev": "pnpm --filter heirloom dev",
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
     "lint": "pnpm -r lint"
   },
   "packageManager": "pnpm@10.34.10"

@@ -2,15 +2,24 @@
 // code: it reads the model key from the server environment.
 // Template-agnostic: the template supplies the prompt, the JSON schema and the shape check.
 // 1. Send image + template prompt to the vision model, asking for schema-shaped JSON.
-//    One call per page, also when the template allows several documents on a page:
-//    then the answer is a list of documents, in reading order.
-// 2. Use the answer only if the model finished normally and every document passes the shape check.
-// 3. Return the documents (always a list), or why not, as a status and a message for the visitor.
+//    One call per page. The answer is always one object, { page, documents }: the core's
+//    own fields around the template's. `documents` is a list in reading order (of exactly
+//    one, unless the template allows several documents on a page).
+// 2. The core's fields are about continued documents (lib/continuity.ts): what the paper
+//    says about the page (number, total, date) and, per document, whether it starts
+//    mid-way or ends cut off and which marker it carries. The core adds one paragraph to
+//    the prompt for them, built from the markers. The template's prompt, schema and shape
+//    check are used as they are.
+// 3. Use the answer only if the model finished normally, every document passes the
+//    template's shape check and the core's fields pass the core's.
+// 4. Return the documents (always a list) with what is known about each one's continuity,
+//    or why not, as a status and a message for the visitor.
 // The caller reserves a page against the free-use cap before calling this and gives it back
 // if the answer is not ok. Nothing is stored here: the image is only passed on to the model.
 import Anthropic from "@anthropic-ai/sdk";
 import { betaJSONSchemaOutputFormat } from "@anthropic-ai/sdk/helpers/beta/json-schema";
 import type { AutoParseableBetaOutputFormat } from "@anthropic-ai/sdk/lib/beta-parser";
+import { continuityFromAnswer, markerWords, type Continuity } from "./continuity";
 import type { PageType } from "./pages";
 import type { ObjectSchema, Template } from "./templates/types";
 
@@ -21,26 +30,77 @@ const toOutputFormat = betaJSONSchemaOutputFormat as unknown as (
   schema: ObjectSchema,
 ) => AutoParseableBetaOutputFormat<unknown>;
 
-// For templates that allow several documents on one page: the model's answer must be
-// an object at the top, so the list sits under this key.
-const DOCUMENTS_KEY = "documents";
-
-function listSchema(item: ObjectSchema): ObjectSchema {
+// The model's answer: { page, documents: [{ document, startsMidway, endsCutOff, ... }] }.
+// `document` is the template's own shape, untouched.
+function answerSchema(template: Template<unknown>): ObjectSchema {
   return {
     type: "object",
     properties: {
-      [DOCUMENTS_KEY]: { type: "array", items: item, description: "One entry per document, in reading order." },
+      page: {
+        type: "object",
+        description: "What the paper itself says about this page. Leave out whatever it does not show.",
+        properties: {
+          number: { type: "string", description: "A page number written on the paper, exactly as written: \"2\", \"p. 2\", \"2/3\"." },
+          of: { type: "string", description: "The total number of pages, if written: for \"page 2 of 3\", \"3\"." },
+          date: { type: "string", description: "A date written on the page, exactly as written." },
+        },
+        required: [],
+        additionalProperties: false,
+      },
+      documents: {
+        type: "array",
+        description: template.multiple ? "One entry per document, in reading order." : "Exactly one entry.",
+        items: {
+          type: "object",
+          properties: {
+            document: template.schema,
+            startsMidway: { type: "boolean", description: "True if it begins in the middle: its beginning is on another page." },
+            endsCutOff: { type: "boolean", description: "True if it stops before its end and carries on onto another page." },
+            startMarker: { type: "string", description: "A continuation marker at its start, exactly as written. Leave out if none." },
+            endMarker: { type: "string", description: "A continuation marker at its end, exactly as written. Leave out if none." },
+          },
+          required: ["document", "startsMidway", "endsCutOff"],
+          additionalProperties: false,
+        },
+      },
     },
-    required: [DOCUMENTS_KEY],
+    required: ["page", "documents"],
     additionalProperties: false,
   };
 }
 
-// The documents in the model's answer, unchecked; null if the answer isn't a list of them.
-function readDocuments(answer: unknown): unknown[] | null {
+// The core's paragraph of the prompt, after the template's. `one` is the template's noun
+// for one document. Nothing in it changes what is transcribed, except that a title which
+// is only a marker is not a title.
+function continuationPrompt(template: Template<unknown>): string {
+  const one = template.multiple?.one ?? "document";
+  const markers = markerWords(template.continuation)
+    .map((marker) => `"${marker}"`)
+    .join(", ");
+  return (
+    `\n\nAnswer with one object. Under "documents", put each ${one} in "document"` +
+    (template.multiple ? ", in reading order. " : `: exactly one. `) +
+    `A handwritten ${one} sometimes runs over several pages, and this page may be only part of one. ` +
+    `Most pages are complete: then startsMidway and endsCutOff are both false. ` +
+    `Set startsMidway to true only if the ${one} clearly begins in the middle, with its beginning on another page. ` +
+    `Set endsCutOff to true only if it clearly stops before its end and carries on onto another page. ` +
+    `Writers mark this with words such as ${markers}, in any language. ` +
+    `Such a marker is never a title: if the title is nothing but a marker, leave the title empty and put the marker in startMarker, exactly as written. ` +
+    `If the title has words of its own, keep the whole title exactly as written, marker included, and also copy the marker to startMarker. ` +
+    `A marker at the end stays in the text where it was written, and is also copied to endMarker. ` +
+    `Under "page", report a page number, a total number of pages and a date only if they are written on the paper as such: ` +
+    `a quantity, a temperature or a year inside the text is none of these.`
+  );
+}
+
+// The entries under "documents" in the model's answer, unchecked; null if the answer isn't
+// an object holding a list of objects.
+function readEntries(answer: unknown): { page: unknown; entries: Record<string, unknown>[] } | null {
   if (typeof answer !== "object" || answer === null) return null;
-  const list = (answer as Record<string, unknown>)[DOCUMENTS_KEY];
-  return Array.isArray(list) ? list : null;
+  const { page, documents } = answer as Record<string, unknown>;
+  if (!Array.isArray(documents)) return null;
+  if (documents.some((entry) => typeof entry !== "object" || entry === null)) return null;
+  return { page, entries: documents as Record<string, unknown>[] };
 }
 
 // One place to change the model. To compare, swap between:
@@ -58,7 +118,9 @@ export function transcriptionConfigured(): boolean {
 }
 
 export type Transcription =
-  | { ok: true; documents: unknown[] } // each one has passed the template's shape check; never empty
+  // `documents`: each one has passed the template's shape check; never empty.
+  // `continuity`: what is known about each one, in the same order and of the same length.
+  | { ok: true; documents: unknown[]; continuity: Continuity[] }
   | { ok: false; status: number; message: string };
 
 export async function transcribePage(
@@ -78,14 +140,14 @@ export async function transcribePage(
       }),
       output_config: {
         effort: "medium",
-        format: toOutputFormat(template.multiple ? listSchema(template.schema) : template.schema),
+        format: toOutputFormat(answerSchema(template)),
       },
       messages: [
         {
           role: "user",
           content: [
             { type: "image", source: { type: "base64", media_type: mediaType, data: bytes.toString("base64") } },
-            { type: "text", text: template.multiple?.prompt ?? template.prompt },
+            { type: "text", text: (template.multiple?.prompt ?? template.prompt) + continuationPrompt(template) },
           ],
         },
       ],
@@ -96,12 +158,18 @@ export async function transcribePage(
       return { ok: false, status: 502, message: "The page couldn't be transcribed. Please try again." };
     }
 
-    // The model's answer is untrusted until the template has checked its shape.
-    // A template with one document per page still answers with a list, of one.
-    const answered = template.multiple ? readDocuments(message.parsed_output) : [message.parsed_output];
-    const documents = answered?.map((item) => template.parse(item)) ?? [];
-    if (answered === null || documents.some((document) => document === null)) {
-      console.error("transcribe: answer did not match the template's shape");
+    // The model's answer is untrusted until its shape is checked: each document by the
+    // template, the fields around it by the core.
+    const answered = readEntries(message.parsed_output);
+    const documents = answered?.entries.map((entry) => template.parse(entry.document)) ?? [];
+    const continuity = answered?.entries.map((entry) => continuityFromAnswer(answered.page, entry)) ?? [];
+    if (
+      answered === null ||
+      documents.some((document) => document === null) ||
+      continuity.some((known) => known === null) ||
+      (!template.multiple && documents.length > 1)
+    ) {
+      console.error("transcribe: answer did not match the expected shape");
       return { ok: false, status: 502, message: "The transcription came back in an unexpected shape. Please try again." };
     }
     if (documents.length === 0) {
@@ -109,7 +177,7 @@ export async function transcribePage(
       return { ok: false, status: 502, message: "Nothing could be transcribed from this page. Please try another photo." };
     }
 
-    return { ok: true, documents };
+    return { ok: true, documents, continuity: continuity as Continuity[] };
   } catch (error) {
     // Log status only: never the image, the transcription or the key.
     if (error instanceof Anthropic.RateLimitError) {
