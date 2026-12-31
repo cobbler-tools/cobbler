@@ -21,6 +21,9 @@ next-env.d.ts
 # private originals (never commit real family recipes)
 private/
 
+# saved page images in local dev (can be real family pages; never commit)
+.local-originals/
+
 # claude personal overrides
 .claude/settings.local.json
 

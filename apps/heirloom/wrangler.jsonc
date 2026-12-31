@@ -22,6 +22,9 @@
       "localConnectionString": "postgres://keepsake:keepsake@127.0.0.1:5433/keepsake"
     }
   ],
+  // Original page images, in a private R2 bucket: no public access and no custom domain.
+  // The Worker serves an image only to its owner (app/api/library/pages/[id]/image).
+  "r2_buckets": [{ "binding": "ORIGINALS", "bucket_name": "heirloom-originals" }],
   // Only reachable at the custom domain: no workers.dev address, no preview URLs.
   "routes": [{ "pattern": "heirloom.cobbler.tools", "custom_domain": true }],
   "workers_dev": false,

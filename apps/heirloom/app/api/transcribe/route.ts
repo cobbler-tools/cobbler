@@ -13,7 +13,7 @@
 //    The image is never stored: it lives in memory for this request only.
 import Anthropic from "@anthropic-ai/sdk";
 import { betaJSONSchemaOutputFormat } from "@anthropic-ai/sdk/helpers/beta/json-schema";
-import { MAX_PAGE_BYTES, MAX_PAGE_LABEL, PAGE_TYPES_LABEL, type PageType } from "../../../lib/pages";
+import { MAX_PAGE_BYTES, MAX_PAGE_LABEL, PAGE_TYPES_LABEL, sniffPageType } from "../../../lib/pages";
 import { getTemplate } from "../../../lib/templates";
 import type { AutoParseableBetaOutputFormat } from "@anthropic-ai/sdk/lib/beta-parser";
 import type { ObjectSchema } from "../../../lib/templates/types";
@@ -61,18 +61,6 @@ const TRANSCRIBE_MODEL: string = "claude-sonnet-5-6";
 
 // Server-side refusal fallback is a beta that only some models support; Haiku is not one of them.
 const SUPPORTS_REFUSAL_FALLBACK = ["claude-opus-5-6", "claude-sonnet-5-6"].includes(TRANSCRIBE_MODEL);
-
-// Identify the image by its signature bytes; null if it is not one we accept.
-function sniffPageType(bytes: Uint8Array): PageType | null {
-  const startsWith = (signature: number[], offset = 0) =>
-    signature.every((byte, index) => bytes[offset + index] === byte);
-
-  if (startsWith([0xff, 0xd8, 0xff])) return "image/jpeg";
-  if (startsWith([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return "image/png";
-  // "RIFF" ....(size).... "WEBP"
-  if (startsWith([0x52, 0x49, 0x46, 0x46]) && startsWith([0x57, 0x45, 0x42, 0x50], 8)) return "image/webp";
-  return null;
-}
 
 export async function POST(request: Request) {
   if (!process.env.ANTHROPIC_API_KEY) {
