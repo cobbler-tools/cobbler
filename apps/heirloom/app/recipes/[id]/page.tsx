@@ -35,7 +35,9 @@ export default async function Recipe({ params }: { params: Promise<{ id: string 
   return (
     <main>
       <p className="tagline screen-only">
-        <Link href="/recipes">My recipes</Link>
+        <Link href="/recipes">
+          <span aria-hidden="true">← </span>My recipes
+        </Link>
       </p>
       {page === undefined ? (
         <p role="alert">This recipe can&apos;t be opened right now. Please try again later.</p>

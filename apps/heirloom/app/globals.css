@@ -170,6 +170,9 @@
 
   /* Component sizes M3 fixes */
   --md-comp-top-app-bar-small-container-height: 4rem;
+  --md-comp-filled-button-container-height: 2.5rem;
+  --md-comp-outlined-text-field-container-height: 3.5rem;
+  --md-comp-assist-chip-container-height: 2rem;
 }
 
 * { box-sizing: border-box; }
@@ -265,38 +268,117 @@ h3:not(.keepsake *) {
 .steps { font-family: var(--font-ui); padding-left: 1.25rem; }
 .steps li { margin-bottom: var(--space-1); }
 
-.cta {
-  display: inline-block;
-  margin-top: var(--space-2);
-  padding: var(--space-1) var(--space-2);
+/* Buttons (M3): .button with one of -filled (the main action), -tonal (a second
+   choice) or -text (a quiet action, often inside a line of text). Works on <button>
+   and on links. The state layer is the button's own text colour, laid over it. */
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--md-comp-filled-button-container-height);
+  padding: calc(var(--space-1) / 2) calc(var(--space-2) * 1.5);
   border: 0;
-  border-radius: var(--radius);
-  background: var(--color-accent);
-  color: var(--color-on-accent);
-  font: 600 1rem var(--font-ui);
+  border-radius: var(--md-sys-shape-corner-full);
+  text-decoration: none;
+  font: var(--md-sys-typescale-label-large-weight) var(--md-sys-typescale-label-large-size) / var(--md-sys-typescale-label-large-line-height) var(--md-sys-typescale-label-large-font);
+  letter-spacing: var(--md-sys-typescale-label-large-tracking);
   cursor: pointer;
 }
+.button-filled { background: var(--md-sys-color-primary); color: var(--md-sys-color-on-primary); }
+.button-filled:hover {
+  background: color-mix(in srgb, var(--md-sys-color-on-primary) calc(var(--md-sys-state-hover-state-layer-opacity) * 100%), var(--md-sys-color-primary));
+  box-shadow: var(--md-sys-elevation-level1);
+}
+.button-filled:active { background: color-mix(in srgb, var(--md-sys-color-on-primary) calc(var(--md-sys-state-pressed-state-layer-opacity) * 100%), var(--md-sys-color-primary)); box-shadow: none; }
+.button-tonal { background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); }
+.button-tonal:hover {
+  background: color-mix(in srgb, var(--md-sys-color-on-secondary-container) calc(var(--md-sys-state-hover-state-layer-opacity) * 100%), var(--md-sys-color-secondary-container));
+  box-shadow: var(--md-sys-elevation-level1);
+}
+.button-tonal:active { background: color-mix(in srgb, var(--md-sys-color-on-secondary-container) calc(var(--md-sys-state-pressed-state-layer-opacity) * 100%), var(--md-sys-color-secondary-container)); box-shadow: none; }
+.button-text {
+  padding-inline: calc(var(--space-1) * 1.5);
+  background: transparent;
+  color: var(--md-sys-color-primary);
+}
+.button-text:hover { background: color-mix(in srgb, currentColor calc(var(--md-sys-state-hover-state-layer-opacity) * 100%), transparent); }
+.button-text:active { background: color-mix(in srgb, currentColor calc(var(--md-sys-state-pressed-state-layer-opacity) * 100%), transparent); }
+.button-danger { color: var(--md-sys-color-error); } /* a text button that deletes */
+.button:focus-visible {
+  outline: var(--md-sys-state-focus-indicator-thickness) solid var(--md-sys-color-secondary);
+  outline-offset: var(--md-sys-state-focus-indicator-outer-offset);
+}
+/* Busy or not available yet. These stay focusable, so they use aria-disabled. */
+.button[aria-disabled="true"] {
+  background: color-mix(in srgb, var(--md-sys-color-on-surface) calc(var(--md-sys-state-disabled-container-opacity) * 100%), transparent);
+  color: color-mix(in srgb, var(--md-sys-color-on-surface) calc(var(--md-sys-state-disabled-content-opacity) * 100%), transparent);
+  box-shadow: none;
+  cursor: progress;
+}
+.button-text[aria-disabled="true"] { background: transparent; }
 
-.cta:focus-visible { outline: 3px solid var(--color-ink); outline-offset: 2px; }
+/* Chips (M3 assist chip): a short label, such as a tag. */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--md-comp-assist-chip-container-height);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: var(--md-sys-shape-corner-small);
+  color: var(--md-sys-color-on-surface-variant);
+  font: var(--md-sys-typescale-label-large-weight) var(--md-sys-typescale-label-large-size) / var(--md-sys-typescale-label-large-line-height) var(--md-sys-typescale-label-large-font);
+  letter-spacing: var(--md-sys-typescale-label-large-tracking);
+}
 
-/* Page picker: a native file input whose built-in button matches .cta */
+/* Text fields (M3 outlined), with the label above. */
+.text-field {
+  min-height: var(--md-comp-outlined-text-field-container-height);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--md-sys-color-outline);
+  border-radius: var(--md-sys-shape-corner-extra-small);
+  background: transparent;
+  color: var(--md-sys-color-on-surface);
+  caret-color: var(--md-sys-color-primary);
+  font: var(--md-sys-typescale-body-large-weight) var(--md-sys-typescale-body-large-size) / var(--md-sys-typescale-body-large-line-height) var(--md-sys-typescale-body-large-font);
+  letter-spacing: var(--md-sys-typescale-body-large-tracking);
+}
+.text-field:hover { border-color: var(--md-sys-color-on-surface); }
+/* Focus: the outline thickens and turns primary. The see-through outline is for
+   forced-colours modes, where borders and shadows may not show. */
+.text-field:focus-visible {
+  border-color: var(--md-sys-color-primary);
+  box-shadow: inset 0 0 0 1px var(--md-sys-color-primary);
+  outline: 2px solid transparent;
+}
+.text-field:user-invalid { border-color: var(--md-sys-color-error); caret-color: var(--md-sys-color-error); }
+.text-field:user-invalid:focus-visible { box-shadow: inset 0 0 0 1px var(--md-sys-color-error); }
+
+/* Page picker: a native file input whose built-in button looks like a tonal button */
 .picker { margin-top: var(--space-3); font-family: var(--font-ui); }
 .picker h2 { font-family: var(--font-body); }
 .picker label { display: block; font-weight: 600; }
 .picker-hint { margin: 0 0 var(--space-1); color: var(--color-muted); }
 
-.picker input[type="file"] { max-width: 100%; font: inherit; border-radius: var(--radius); }
+.picker input[type="file"] { max-width: 100%; font: inherit; border-radius: var(--md-sys-shape-corner-full); }
 .picker input[type="file"]::file-selector-button {
+  min-height: var(--md-comp-filled-button-container-height);
   margin-right: var(--space-2);
-  padding: var(--space-1) var(--space-2);
+  padding: 0 calc(var(--space-2) * 1.5);
   border: 0;
-  border-radius: var(--radius);
-  background: var(--color-accent);
-  color: var(--color-on-accent);
-  font: 600 1rem var(--font-ui);
+  border-radius: var(--md-sys-shape-corner-full);
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+  font: var(--md-sys-typescale-label-large-weight) var(--md-sys-typescale-label-large-size) / var(--md-sys-typescale-label-large-line-height) var(--md-sys-typescale-label-large-font);
+  letter-spacing: var(--md-sys-typescale-label-large-tracking);
   cursor: pointer;
 }
-.picker input[type="file"]:focus-visible { outline: 3px solid var(--color-ink); outline-offset: 2px; }
+.picker input[type="file"]:hover::file-selector-button {
+  background: color-mix(in srgb, var(--md-sys-color-on-secondary-container) calc(var(--md-sys-state-hover-state-layer-opacity) * 100%), var(--md-sys-color-secondary-container));
+}
+.picker input[type="file"]:focus-visible {
+  outline: var(--md-sys-state-focus-indicator-thickness) solid var(--md-sys-color-secondary);
+  outline-offset: var(--md-sys-state-focus-indicator-outer-offset);
+}
 
 .picker-error { margin: var(--space-1) 0 0; color: var(--color-error); font-weight: 600; }
 
@@ -317,40 +399,33 @@ h3:not(.keepsake *) {
 }
 .preview figcaption { margin-top: var(--space-1); color: var(--color-muted); overflow-wrap: anywhere; }
 
-.picker-actions { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); }
-.cta[aria-disabled="true"] { opacity: 0.6; cursor: progress; }
-.cta-quiet { background: transparent; color: var(--color-accent); box-shadow: inset 0 0 0 2px var(--color-accent); }
-
+.picker-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); margin-top: var(--space-2); }
 .picker-account { margin: 0 0 var(--space-2); color: var(--color-muted); overflow-wrap: anywhere; }
+
+/* On the keepsake page only ("Undo" after a merge): paper colours, not a Material button. */
 .link-button {
   padding: 0;
   border: 0;
   background: none;
-  color: var(--color-accent);
+  color: var(--keepsake-accent);
   font: inherit;
   text-decoration: underline;
   cursor: pointer;
 }
-.link-button:focus-visible { outline: 3px solid var(--color-ink); outline-offset: 2px; }
+.link-button:focus-visible { outline: 3px solid var(--keepsake-ink); outline-offset: 2px; }
 
 /* Email gate: sign in with an emailed code */
 .gate { margin-top: var(--space-3); }
 .gate h3 { margin: 0 0 var(--space-1); }
 .gate-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
-.gate-row .cta { margin-top: 0; }
 .gate-row + .gate-row { margin-top: var(--space-2); }
-.gate input {
-  flex: 1 1 14rem;
-  max-width: 24rem;
-  padding: var(--space-1);
-  border: 1px solid var(--color-muted);
-  border-radius: var(--radius);
-  background: var(--color-paper);
-  color: var(--color-ink);
-  font: inherit;
+.gate label {
+  color: var(--md-sys-color-on-surface);
+  font: var(--md-sys-typescale-title-small-weight) var(--md-sys-typescale-title-small-size) / var(--md-sys-typescale-title-small-line-height) var(--md-sys-typescale-title-small-font);
+  letter-spacing: var(--md-sys-typescale-title-small-tracking);
 }
-.gate input.gate-code { flex: 0 1 9rem; letter-spacing: 0.25em; }
-.gate input:focus-visible { outline: 3px solid var(--color-ink); outline-offset: 2px; }
+.gate .text-field { flex: 1 1 14rem; max-width: 24rem; }
+.gate .text-field.gate-code { flex: 0 1 9rem; letter-spacing: 0.25em; }
 
 /* Room for the sidebar and the page, only while a keepsake is open */
 main:has(.keepsake) { max-width: 84rem; }
@@ -417,7 +492,7 @@ main:has(.keepsake) { max-width: 84rem; }
 .document-list h3 { margin: 0 0 var(--space-1); font-size: 1rem; }
 .document-list ol { margin: 0; padding-left: 1.25rem; }
 .document-list li { margin-bottom: var(--space-1); overflow-wrap: anywhere; }
-.document-list-print { display: block; font-size: 0.85rem; }
+.document-list-print { display: flex; }
 
 /* Layout picker: radio cards with a small drawing of each layout */
 .layout-picker { display: grid; gap: var(--space-1); margin: 0; padding: 0; border: 0; }
@@ -438,16 +513,7 @@ main:has(.keepsake) { max-width: 84rem; }
 .layout-picker .picker-hint { display: block; margin: 0; font-size: 0.85rem; }
 .layout-picker input { margin-top: 0.3rem; accent-color: var(--color-accent); }
 .layout-picker input:focus-visible { outline: 3px solid var(--color-ink); outline-offset: 2px; }
-.layout-badge {
-  display: inline-block;
-  margin-left: var(--space-1);
-  padding: 0 var(--space-1);
-  border: 1px solid var(--color-accent);
-  border-radius: var(--radius);
-  color: var(--color-accent);
-  font-size: 0.75rem;
-  font-weight: 600;
-}
+.layout-badge { margin-left: var(--space-1); } /* a .chip */
 
 .layout-thumb {
   display: grid;
@@ -489,8 +555,7 @@ main:has(.keepsake) { max-width: 84rem; }
 .page-card-body .picker-hint { margin: 0 0 var(--space-1); }
 .page-card ol { margin: 0; padding-left: 1.25rem; }
 .page-card li { margin-bottom: calc(var(--space-1) / 2); overflow-wrap: anywhere; }
-.page-card-delete { margin-left: var(--space-2); font-size: 0.85rem; color: var(--color-error); }
-.page-card-delete[aria-disabled="true"] { opacity: 0.6; cursor: progress; }
+.page-card-delete { margin-left: var(--space-1); }
 .page-card .picker-error { font-size: 0.85rem; }
 h1:focus-visible { outline: 3px solid var(--color-ink); outline-offset: 2px; }
 

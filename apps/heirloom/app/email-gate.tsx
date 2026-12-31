@@ -110,6 +110,7 @@ export function EmailGate({ onSignedIn }: { onSignedIn: () => void }) {
             <input
               ref={emailRef}
               id="gate-email"
+              className="text-field"
               type="email"
               name="email"
               autoComplete="email"
@@ -118,7 +119,7 @@ export function EmailGate({ onSignedIn }: { onSignedIn: () => void }) {
               onChange={(event) => setEmail(event.target.value)}
               aria-describedby="gate-email-hint"
             />
-            <button type="submit" className="cta" aria-disabled={busy}>
+            <button type="submit" className="button button-filled" aria-disabled={busy}>
               {busy ? "Sending…" : "Email me a code"}
             </button>
           </div>
@@ -138,7 +139,7 @@ export function EmailGate({ onSignedIn }: { onSignedIn: () => void }) {
             <input
               ref={codeRef}
               id="gate-code"
-              className="gate-code"
+              className="text-field gate-code"
               type="text"
               name="code"
               inputMode="numeric"
@@ -150,14 +151,14 @@ export function EmailGate({ onSignedIn }: { onSignedIn: () => void }) {
               onChange={(event) => setCode(event.target.value.replace(/\D/g, ""))}
               aria-describedby="gate-code-hint"
             />
-            <button type="submit" className="cta" aria-disabled={busy}>
+            <button type="submit" className="button button-filled" aria-disabled={busy}>
               {busy ? "Checking…" : "Sign in"}
             </button>
           </div>
           <div className="gate-row">
             <button
               type="button"
-              className="cta cta-quiet"
+              className="button button-tonal"
               aria-disabled={busy || wait > 0}
               onClick={() => {
                 if (wait <= 0) void sendCode();
@@ -167,7 +168,7 @@ export function EmailGate({ onSignedIn }: { onSignedIn: () => void }) {
             </button>
             <button
               type="button"
-              className="cta cta-quiet"
+              className="button button-tonal"
               onClick={() => {
                 setError(null);
                 setStatus("");

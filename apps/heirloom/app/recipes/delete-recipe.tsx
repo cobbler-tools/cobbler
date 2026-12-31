@@ -53,7 +53,7 @@ export function DeleteRecipe({ recipeId, name, noun, lastOnPage, focusAfter }: D
     <>
       <button
         type="button"
-        className="link-button page-card-delete"
+        className="button button-text button-danger page-card-delete"
         aria-label={`Delete ${name}`}
         aria-disabled={busy}
         onClick={handleDelete}

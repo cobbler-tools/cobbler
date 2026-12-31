@@ -125,10 +125,10 @@ function DuplicateNotice({
         You&apos;ve already saved this page on <LocalDate iso={duplicate.savedAt} />.
       </p>
       <div className="picker-actions">
-        <Link href={`/recipes/${duplicate.recipeId}`} onClick={onOpen}>
+        <Link className="button button-tonal" href={`/recipes/${duplicate.recipeId}`} onClick={onOpen}>
           Open the saved one
         </Link>
-        <button type="button" className="link-button" onClick={onAction}>
+        <button type="button" className="button button-text" onClick={onAction}>
           {actionLabel}
         </button>
       </div>
@@ -426,7 +426,7 @@ export function PagePicker({ templateId, signedInAs }: PagePickerProps) {
       {signedInAs && (
         <p className="picker-account screen-only">
           Signed in as {signedInAs}.{" "}
-          <button type="button" className="link-button" onClick={handleSignOut}>
+          <button type="button" className="button button-text" onClick={handleSignOut}>
             Sign out
           </button>
         </p>
@@ -473,11 +473,11 @@ export function PagePicker({ templateId, signedInAs }: PagePickerProps) {
           </figcaption>
           <div className="picker-actions">
             {signedInAs && (
-              <button type="button" className="cta" onClick={() => handleTranscribe(false)} aria-disabled={transcribing}>
+              <button type="button" className="button button-filled" onClick={() => handleTranscribe(false)} aria-disabled={transcribing}>
                 {transcribing ? "Transcribing…" : "Transcribe"}
               </button>
             )}
-            <button type="button" className="cta cta-quiet" onClick={handleRemove}>
+            <button type="button" className="button button-tonal" onClick={handleRemove}>
               Remove and choose another
             </button>
           </div>

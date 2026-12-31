@@ -12,8 +12,7 @@ export default async function Home() {
   return (
     <main>
       {/* screen-only: left out when a keepsake page is printed */}
-      <h1 className="screen-only">Heirloom</h1>
-      <p className="tagline screen-only">Make a keepsake out of your family&apos;s heirlooms.</p>
+      <h1 className="screen-only">Make a keepsake out of your family&apos;s heirlooms.</h1>
 
       <h2 className="screen-only">How it works</h2>
       <ol className="steps screen-only">

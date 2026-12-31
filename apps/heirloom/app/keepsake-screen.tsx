@@ -294,7 +294,7 @@ export function KeepsakeScreen({
             {!save.saved && (
               <button
                 type="button"
-                className="cta"
+                className="button button-filled"
                 aria-disabled={save.busy}
                 onClick={save.onSave}
               >
@@ -310,7 +310,7 @@ export function KeepsakeScreen({
               <p className="picker-error" role="alert">
                 {save.error}{" "}
                 {save.onRetry && (
-                  <button type="button" className="link-button" onClick={save.onRetry}>
+                  <button type="button" className="button button-text" onClick={save.onRetry}>
                     Retry
                   </button>
                 )}
@@ -319,7 +319,7 @@ export function KeepsakeScreen({
             {save.onReload && (
               <p className="picker-error" role="alert">
                 This page changed somewhere else. Reload to see the latest.{" "}
-                <button type="button" className="link-button" onClick={save.onReload}>
+                <button type="button" className="button button-text" onClick={save.onReload}>
                   Reload
                 </button>
               </p>
@@ -341,7 +341,7 @@ export function KeepsakeScreen({
                 const flagged = countIllegible(document.values);
                 return (
                   <li key={document.id}>
-                    <button type="button" className="link-button" onClick={() => goToDocument(document.id)}>
+                    <button type="button" className="button button-text" onClick={() => goToDocument(document.id)}>
                       {name}
                     </button>
                     {flagged > 0 && (
@@ -352,7 +352,7 @@ export function KeepsakeScreen({
                     )}
                     <button
                       type="button"
-                      className="link-button document-list-print"
+                      className="button button-text document-list-print"
                       aria-label={`Print only ${name}`}
                       onClick={() => setPrintOnly(document.id)}
                     >
@@ -384,7 +384,7 @@ export function KeepsakeScreen({
               </span>
               <span>
                 <strong>{style.label}</strong>
-                {style.premium && <span className="layout-badge">Premium</span>}
+                {style.premium && <span className="chip layout-badge">Premium</span>}
                 <span className="picker-hint">{style.description}</span>
               </span>
             </label>
@@ -396,7 +396,7 @@ export function KeepsakeScreen({
             <>
               {illegibleCount} {illegibleCount === 1 ? "place needs" : "places need"} a look: the cobbler couldn&apos;t
               read {illegibleCount === 1 ? "it" : "them"} and wrote [illegible].{" "}
-              <button type="button" className="link-button" onClick={goToNextIllegible}>
+              <button type="button" className="button button-text" onClick={goToNextIllegible}>
                 Go to next
               </button>
             </>
@@ -421,10 +421,10 @@ export function KeepsakeScreen({
         </p>
 
         <div className="picker-actions">
-          <button type="button" className="cta" onClick={() => window.print()}>
+          <button type="button" className="button button-filled" onClick={() => window.print()}>
             {several ? "Print or save the whole page as PDF" : "Print or save as PDF"}
           </button>
-          <button type="button" className="cta cta-quiet" onClick={onChooseAnother}>
+          <button type="button" className="button button-tonal" onClick={onChooseAnother}>
             {leaveLabel}
           </button>
         </div>
