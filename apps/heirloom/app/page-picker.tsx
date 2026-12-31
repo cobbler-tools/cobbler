@@ -473,7 +473,7 @@ export function PagePicker({ templateId, signedInAs }: PagePickerProps) {
           </figcaption>
           <div className="picker-actions">
             {signedInAs && (
-              <button type="button" className="button button-filled" onClick={() => handleTranscribe(false)} aria-disabled={transcribing}>
+              <button type="button" className="button button-filled" onClick={() => handleTranscribe(false)} aria-disabled={transcribing} data-busy={transcribing || undefined}>
                 {transcribing ? "Transcribing…" : "Transcribe"}
               </button>
             )}

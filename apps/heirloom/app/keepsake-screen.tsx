@@ -296,6 +296,7 @@ export function KeepsakeScreen({
                 type="button"
                 className="button button-filled"
                 aria-disabled={save.busy}
+                data-busy={save.busy || undefined}
                 onClick={save.onSave}
               >
                 {save.busy ? "Saving…" : "Save to my Heirloom"}
@@ -421,10 +422,10 @@ export function KeepsakeScreen({
         </p>
 
         <div className="picker-actions">
-          <button type="button" className="button button-filled" onClick={() => window.print()}>
+          <button type="button" className="button button-tonal" onClick={() => window.print()}>
             {several ? "Print or save the whole page as PDF" : "Print or save as PDF"}
           </button>
-          <button type="button" className="button button-tonal" onClick={onChooseAnother}>
+          <button type="button" className="button button-text" onClick={onChooseAnother}>
             {leaveLabel}
           </button>
         </div>

@@ -119,7 +119,7 @@ export function EmailGate({ onSignedIn }: { onSignedIn: () => void }) {
               onChange={(event) => setEmail(event.target.value)}
               aria-describedby="gate-email-hint"
             />
-            <button type="submit" className="button button-filled" aria-disabled={busy}>
+            <button type="submit" className="button button-filled" aria-disabled={busy} data-busy={busy || undefined}>
               {busy ? "Sending…" : "Email me a code"}
             </button>
           </div>
@@ -151,7 +151,7 @@ export function EmailGate({ onSignedIn }: { onSignedIn: () => void }) {
               onChange={(event) => setCode(event.target.value.replace(/\D/g, ""))}
               aria-describedby="gate-code-hint"
             />
-            <button type="submit" className="button button-filled" aria-disabled={busy}>
+            <button type="submit" className="button button-filled" aria-disabled={busy} data-busy={busy || undefined}>
               {busy ? "Checking…" : "Sign in"}
             </button>
           </div>

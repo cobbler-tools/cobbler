@@ -191,6 +191,9 @@ main {
   padding: var(--space-3) var(--space-2);
 }
 
+/* Links in the app shell. No specificity, so buttons and the bar set their own colour. */
+:where(a:not(.keepsake *)) { color: var(--md-sys-color-primary); }
+
 /* Headings of the app shell. The keepsake page sets its own. */
 h1:not(.keepsake *) {
   margin: 0 0 var(--space-1);
@@ -263,9 +266,9 @@ h3:not(.keepsake *) {
   letter-spacing: inherit;
 }
 
-.tagline { font-family: var(--font-ui); color: var(--color-muted); margin: 0 0 var(--space-3); }
+.tagline { color: var(--md-sys-color-on-surface-variant); margin: 0 0 var(--space-3); }
 
-.steps { font-family: var(--font-ui); padding-left: 1.25rem; }
+.steps { padding-left: 1.25rem; }
 .steps li { margin-bottom: var(--space-1); }
 
 /* Buttons (M3): .button with one of -filled (the main action), -tonal (a second
@@ -285,37 +288,39 @@ h3:not(.keepsake *) {
   cursor: pointer;
 }
 .button-filled { background: var(--md-sys-color-primary); color: var(--md-sys-color-on-primary); }
-.button-filled:hover {
+.button-filled:hover:not([aria-disabled="true"]) {
   background: color-mix(in srgb, var(--md-sys-color-on-primary) calc(var(--md-sys-state-hover-state-layer-opacity) * 100%), var(--md-sys-color-primary));
   box-shadow: var(--md-sys-elevation-level1);
 }
-.button-filled:active { background: color-mix(in srgb, var(--md-sys-color-on-primary) calc(var(--md-sys-state-pressed-state-layer-opacity) * 100%), var(--md-sys-color-primary)); box-shadow: none; }
+.button-filled:active:not([aria-disabled="true"]) { background: color-mix(in srgb, var(--md-sys-color-on-primary) calc(var(--md-sys-state-pressed-state-layer-opacity) * 100%), var(--md-sys-color-primary)); box-shadow: none; }
 .button-tonal { background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); }
-.button-tonal:hover {
+.button-tonal:hover:not([aria-disabled="true"]) {
   background: color-mix(in srgb, var(--md-sys-color-on-secondary-container) calc(var(--md-sys-state-hover-state-layer-opacity) * 100%), var(--md-sys-color-secondary-container));
   box-shadow: var(--md-sys-elevation-level1);
 }
-.button-tonal:active { background: color-mix(in srgb, var(--md-sys-color-on-secondary-container) calc(var(--md-sys-state-pressed-state-layer-opacity) * 100%), var(--md-sys-color-secondary-container)); box-shadow: none; }
+.button-tonal:active:not([aria-disabled="true"]) { background: color-mix(in srgb, var(--md-sys-color-on-secondary-container) calc(var(--md-sys-state-pressed-state-layer-opacity) * 100%), var(--md-sys-color-secondary-container)); box-shadow: none; }
 .button-text {
   padding-inline: calc(var(--space-1) * 1.5);
   background: transparent;
   color: var(--md-sys-color-primary);
 }
-.button-text:hover { background: color-mix(in srgb, currentColor calc(var(--md-sys-state-hover-state-layer-opacity) * 100%), transparent); }
-.button-text:active { background: color-mix(in srgb, currentColor calc(var(--md-sys-state-pressed-state-layer-opacity) * 100%), transparent); }
+.button-text:hover:not([aria-disabled="true"]) { background: color-mix(in srgb, currentColor calc(var(--md-sys-state-hover-state-layer-opacity) * 100%), transparent); }
+.button-text:active:not([aria-disabled="true"]) { background: color-mix(in srgb, currentColor calc(var(--md-sys-state-pressed-state-layer-opacity) * 100%), transparent); }
 .button-danger { color: var(--md-sys-color-error); } /* a text button that deletes */
 .button:focus-visible {
   outline: var(--md-sys-state-focus-indicator-thickness) solid var(--md-sys-color-secondary);
   outline-offset: var(--md-sys-state-focus-indicator-outer-offset);
 }
-/* Busy or not available yet. These stay focusable, so they use aria-disabled. */
-.button[aria-disabled="true"] {
+/* Buttons that can't be used right now stay focusable, so they use aria-disabled.
+   Working on it (data-busy): the button keeps its colour and its label says what it
+   is doing. Not available yet (a wait, say): the grey M3 disabled look. */
+.button[data-busy] { cursor: progress; }
+.button[aria-disabled="true"]:not([data-busy]) {
   background: color-mix(in srgb, var(--md-sys-color-on-surface) calc(var(--md-sys-state-disabled-container-opacity) * 100%), transparent);
   color: color-mix(in srgb, var(--md-sys-color-on-surface) calc(var(--md-sys-state-disabled-content-opacity) * 100%), transparent);
-  box-shadow: none;
-  cursor: progress;
+  cursor: not-allowed;
 }
-.button-text[aria-disabled="true"] { background: transparent; }
+.button-text[aria-disabled="true"]:not([data-busy]) { background: transparent; }
 
 /* Chips (M3 assist chip): a short label, such as a tag. */
 .chip {
@@ -354,10 +359,15 @@ h3:not(.keepsake *) {
 .text-field:user-invalid:focus-visible { box-shadow: inset 0 0 0 1px var(--md-sys-color-error); }
 
 /* Page picker: a native file input whose built-in button looks like a tonal button */
-.picker { margin-top: var(--space-3); font-family: var(--font-ui); }
-.picker h2 { font-family: var(--font-body); }
-.picker label { display: block; font-weight: 600; }
-.picker-hint { margin: 0 0 var(--space-1); color: var(--color-muted); }
+.picker { margin-top: var(--space-3); }
+.picker label { display: block; font-weight: var(--md-sys-typescale-title-small-weight); }
+/* Supporting text. On the keepsake page it keeps the page's own type and paper ink. */
+.picker-hint { margin: 0 0 var(--space-1); color: var(--keepsake-muted); }
+.picker-hint:not(.keepsake *) {
+  color: var(--md-sys-color-on-surface-variant);
+  font: var(--md-sys-typescale-body-medium-weight) var(--md-sys-typescale-body-medium-size) / var(--md-sys-typescale-body-medium-line-height) var(--md-sys-typescale-body-medium-font);
+  letter-spacing: var(--md-sys-typescale-body-medium-tracking);
+}
 
 .picker input[type="file"] { max-width: 100%; font: inherit; border-radius: var(--md-sys-shape-corner-full); }
 .picker input[type="file"]::file-selector-button {
@@ -380,7 +390,7 @@ h3:not(.keepsake *) {
   outline-offset: var(--md-sys-state-focus-indicator-outer-offset);
 }
 
-.picker-error { margin: var(--space-1) 0 0; color: var(--color-error); font-weight: 600; }
+.picker-error { margin: var(--space-1) 0 0; color: var(--md-sys-color-error); font-weight: var(--md-sys-typescale-title-small-weight); }
 
 .preview { margin: var(--space-2) 0 0; }
 .preview img {
@@ -388,19 +398,19 @@ h3:not(.keepsake *) {
   max-width: 100%;
   max-height: 32rem;
   object-fit: contain;
-  border: 1px solid var(--color-muted);
-  border-radius: var(--radius);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: var(--md-sys-shape-corner-medium);
 }
 .preview-fallback {
   margin: 0;
   padding: var(--space-2);
-  border: 1px dashed var(--color-muted);
-  border-radius: var(--radius);
+  border: 1px dashed var(--md-sys-color-outline);
+  border-radius: var(--md-sys-shape-corner-medium);
 }
-.preview figcaption { margin-top: var(--space-1); color: var(--color-muted); overflow-wrap: anywhere; }
+.preview figcaption { margin-top: var(--space-1); color: var(--md-sys-color-on-surface-variant); overflow-wrap: anywhere; }
 
 .picker-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); margin-top: var(--space-2); }
-.picker-account { margin: 0 0 var(--space-2); color: var(--color-muted); overflow-wrap: anywhere; }
+.picker-account { margin: 0 0 var(--space-2); color: var(--md-sys-color-on-surface-variant); overflow-wrap: anywhere; }
 
 /* On the keepsake page only ("Undo" after a merge): paper colours, not a Material button. */
 .link-button {
@@ -479,9 +489,21 @@ main:has(.keepsake) { max-width: 84rem; }
   align-items: start;
   margin-top: var(--space-2);
 }
-.keepsake-side { position: sticky; top: var(--space-2); max-height: calc(100vh - var(--space-3)); overflow-y: auto; }
+.keepsake-side {
+  position: sticky;
+  top: var(--space-2);
+  max-height: calc(100vh - var(--space-3));
+  overflow-y: auto;
+  padding: var(--space-2);
+  border-radius: var(--md-sys-shape-corner-large);
+  background: var(--md-sys-color-surface-container-low);
+}
 .keepsake-side h2 { margin-top: 0; }
-.keepsake-side h2:focus-visible { outline: 3px solid var(--color-ink); outline-offset: 2px; }
+/* Places that take focus after an action (a heading, a notice, a status line). */
+h1:focus-visible,
+.keepsake-side h2:focus-visible,
+.duplicate-notice:focus-visible,
+.save-panel .picker-hint:focus-visible { outline: var(--md-sys-state-focus-indicator-thickness) solid var(--md-sys-color-secondary); outline-offset: var(--md-sys-state-focus-indicator-outer-offset); }
 @media (max-width: 60rem) {
   .keepsake-screen { grid-template-columns: minmax(0, 1fr); }
   .keepsake-side { position: static; max-height: none; overflow-y: visible; }
@@ -489,30 +511,51 @@ main:has(.keepsake) { max-width: 84rem; }
 
 /* The documents found on the page (shown when there are several) */
 .document-list { margin-bottom: var(--space-2); }
-.document-list h3 { margin: 0 0 var(--space-1); font-size: 1rem; }
+.document-list h3 {
+  margin: 0 0 var(--space-1);
+  font: var(--md-sys-typescale-title-medium-weight) var(--md-sys-typescale-title-medium-size) / var(--md-sys-typescale-title-medium-line-height) var(--md-sys-typescale-title-medium-font);
+  letter-spacing: var(--md-sys-typescale-title-medium-tracking);
+}
 .document-list ol { margin: 0; padding-left: 1.25rem; }
 .document-list li { margin-bottom: var(--space-1); overflow-wrap: anywhere; }
 .document-list-print { display: flex; }
 
 /* Layout picker: radio cards with a small drawing of each layout */
 .layout-picker { display: grid; gap: var(--space-1); margin: 0; padding: 0; border: 0; }
-.layout-picker legend { padding: 0; margin-bottom: var(--space-1); font-weight: 600; }
+.layout-picker legend {
+  padding: 0;
+  margin-bottom: var(--space-1);
+  font: var(--md-sys-typescale-title-small-weight) var(--md-sys-typescale-title-small-size) / var(--md-sys-typescale-title-small-line-height) var(--md-sys-typescale-title-small-font);
+  letter-spacing: var(--md-sys-typescale-title-small-tracking);
+}
 .layout-picker label {
   display: grid;
   grid-template-columns: auto auto minmax(0, 1fr);
   gap: var(--space-1);
   align-items: start;
   padding: var(--space-1);
-  border: 1px solid var(--color-muted);
-  border-radius: var(--radius);
-  font-weight: 400;
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: var(--md-sys-shape-corner-medium);
+  background: var(--md-sys-color-surface);
+  font-weight: var(--md-sys-typescale-body-large-weight);
   cursor: pointer;
 }
-.layout-picker label:has(input:checked) { border-color: var(--color-accent); box-shadow: inset 0 0 0 1px var(--color-accent); }
+.layout-picker label:hover { border-color: var(--md-sys-color-outline); }
+.layout-picker label:has(input:checked) {
+  border-color: var(--md-sys-color-primary);
+  box-shadow: inset 0 0 0 1px var(--md-sys-color-primary);
+  background: var(--md-sys-color-surface-container-highest);
+}
 .layout-picker label strong { display: block; }
-.layout-picker .picker-hint { display: block; margin: 0; font-size: 0.85rem; }
-.layout-picker input { margin-top: 0.3rem; accent-color: var(--color-accent); }
-.layout-picker input:focus-visible { outline: 3px solid var(--color-ink); outline-offset: 2px; }
+.layout-picker .picker-hint {
+  display: block;
+  margin: 0;
+  font: var(--md-sys-typescale-body-small-weight) var(--md-sys-typescale-body-small-size) / var(--md-sys-typescale-body-small-line-height) var(--md-sys-typescale-body-small-font);
+  letter-spacing: var(--md-sys-typescale-body-small-tracking);
+}
+.layout-picker input { margin-top: 0.3rem; accent-color: var(--md-sys-color-primary); }
+.layout-picker input:focus-visible,
+.additions-option input:focus-visible { outline: var(--md-sys-state-focus-indicator-thickness) solid var(--md-sys-color-secondary); outline-offset: var(--md-sys-state-focus-indicator-outer-offset); }
 .layout-badge { margin-left: var(--space-1); } /* a .chip */
 
 .layout-thumb {
@@ -521,67 +564,66 @@ main:has(.keepsake) { max-width: 84rem; }
   width: 2.75rem;
   height: 3.5rem;
   padding: 0.25rem;
-  border: 1px solid var(--color-muted);
-  border-radius: calc(var(--radius) / 2);
+  border: 1px solid var(--md-sys-color-outline);
+  border-radius: var(--md-sys-shape-corner-extra-small);
 }
-.layout-thumb-image { background: var(--color-accent); opacity: 0.55; border-radius: 1px; }
+.layout-thumb-image { background: var(--md-sys-color-primary); opacity: 0.55; border-radius: 1px; }
 .layout-thumb-text {
-  background: repeating-linear-gradient(to bottom, var(--color-muted) 0 0.1rem, transparent 0.1rem 0.35rem);
+  background: repeating-linear-gradient(to bottom, var(--md-sys-color-on-surface-variant) 0 0.1rem, transparent 0.1rem 0.35rem);
 }
 .layout-thumb-classic { grid-template-columns: 2fr 3fr; }
 .layout-thumb-modern { grid-template-rows: 2fr 3fr; }
 .layout-thumb-original-first { grid-template-columns: 3fr 2fr; }
 
 /* "My recipes": one card per saved page, its recipes inside. */
-.page-cards { list-style: none; margin: 0; padding: 0; font-family: var(--font-ui); }
+.page-cards { list-style: none; margin: 0; padding: 0; }
 .page-card {
   display: flex;
   gap: var(--space-2);
   align-items: flex-start;
   margin-bottom: var(--space-2);
   padding: var(--space-2);
-  border: 1px solid var(--color-muted);
-  border-radius: var(--radius);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: var(--md-sys-shape-corner-medium);
+  background: var(--md-sys-color-surface);
 }
 .page-card-thumb {
   flex: 0 0 6rem;
   width: 6rem;
   height: 8rem;
   object-fit: cover;
-  border: 1px solid var(--color-muted);
-  border-radius: calc(var(--radius) / 2);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: var(--md-sys-shape-corner-small);
 }
 .page-card-body { flex: 1 1 auto; min-width: 0; }
 .page-card-body .picker-hint { margin: 0 0 var(--space-1); }
 .page-card ol { margin: 0; padding-left: 1.25rem; }
 .page-card li { margin-bottom: calc(var(--space-1) / 2); overflow-wrap: anywhere; }
 .page-card-delete { margin-left: var(--space-1); }
-.page-card .picker-error { font-size: 0.85rem; }
-h1:focus-visible { outline: 3px solid var(--color-ink); outline-offset: 2px; }
+.page-card .picker-error { font-size: var(--md-sys-typescale-body-small-size); }
 
 /* "You've already saved this page": the notice and its two choices. */
 .duplicate-notice {
   margin: var(--space-2) 0;
-  padding: var(--space-1) var(--space-2);
-  border: 1px solid var(--color-muted);
-  border-radius: var(--radius);
-  font-family: var(--font-ui);
+  padding: var(--space-2);
+  border-radius: var(--md-sys-shape-corner-medium);
+  background: var(--md-sys-color-surface-container-high);
+  color: var(--md-sys-color-on-surface);
 }
-.duplicate-notice p { margin: 0 0 var(--space-1); }
-.duplicate-notice:focus-visible { outline: 3px solid var(--color-ink); outline-offset: 2px; }
+.duplicate-notice p { margin: 0; }
+.duplicate-notice .picker-actions { margin-top: var(--space-1); }
 
 /* "Save to my Heirloom" and its quiet status line. */
 .save-panel { margin: var(--space-2) 0; }
 .save-panel .picker-hint { margin: var(--space-1) 0 0; }
-.save-panel .picker-hint:focus-visible { outline: 3px solid var(--color-ink); outline-offset: 2px; }
 
 /* [illegible] helper */
-.illegible-helper { color: var(--color-muted); }
+.illegible-helper { color: var(--md-sys-color-on-surface-variant); }
 .illegible-helper-flagged {
   padding: var(--space-1) var(--space-2);
-  border-radius: var(--radius);
-  background: var(--color-flag);
-  color: var(--color-ink);
+  border-radius: var(--md-sys-shape-corner-small);
+  background: var(--md-sys-color-tertiary-container);
+  color: var(--md-sys-color-on-tertiary-container);
 }
 
 .keepsake {
@@ -697,10 +739,13 @@ h1:focus-visible { outline: 3px solid var(--color-ink); outline-offset: 2px; }
 /* Added text (not the writer's words): lighter ink, on screen and in print, while
    "Show my additions differently" is on. Colour only, so the two text layers still line up. */
 .keepsake-additions-marked [data-added="true"] { color: var(--keepsake-muted); }
-.picker .additions-option label { display: inline; font-weight: 600; }
-.additions-option .picker-hint { display: block; font-size: 0.85rem; }
-.additions-option input { accent-color: var(--color-accent); }
-.additions-option input:focus-visible { outline: 3px solid var(--color-ink); outline-offset: 2px; }
+.picker .additions-option label { display: inline; }
+.additions-option .picker-hint {
+  display: block;
+  font: var(--md-sys-typescale-body-small-weight) var(--md-sys-typescale-body-small-size) / var(--md-sys-typescale-body-small-line-height) var(--md-sys-typescale-body-small-font);
+  letter-spacing: var(--md-sys-typescale-body-small-tracking);
+}
+.additions-option input { accent-color: var(--md-sys-color-primary); }
 .edit-display,
 .edit-input {
   grid-area: 1 / 1;
