@@ -1,23 +1,23 @@
-// "My recipes": everything the signed-in visitor has saved, newest first.
+// "My recipes": everything the signed-in visitor has saved, as one card per saved page.
 // 1. Signed out: the email gate. Nothing is read from the library.
-// 2. Signed in: the visitor's own recipes only (the query names the owner), each a link
-//    that opens the keepsake of the page it was saved from.
+// 2. Signed in: the visitor's own pages only (the query names the owner), newest first.
+// 3. Each card keeps a page's recipes together: a small picture of the original (from the
+//    owner-only image route), the saved date in the visitor's time zone, and the recipes
+//    in their order on the page. A recipe's link opens its page, starting on that recipe.
 import type { Metadata } from "next";
 import Link from "next/link";
-import { listRecipes } from "../../lib/library";
+import { listSavedPages } from "../../lib/library";
 import { getSession } from "../../lib/session";
 import { getTemplate } from "../../lib/templates";
 import { ThemePicker } from "../theme-picker";
+import { LocalDate } from "./local-date";
 import { SignIn } from "./sign-in";
 
 export const metadata: Metadata = { title: "My recipes · Heirloom" };
 
-// Shown the same way for everyone; UTC so the server and the saved date agree.
-const dateFormat = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: "UTC" });
-
 export default async function Recipes() {
   const session = await getSession();
-  const recipes = session ? await listRecipes(session.emailId) : null;
+  const pages = session ? await listSavedPages(session.emailId) : null;
 
   return (
     <main>
@@ -34,27 +34,45 @@ export default async function Recipes() {
         </section>
       )}
 
-      {session && recipes === null && (
+      {session && pages === null && (
         <p role="alert">Your recipes can&apos;t be shown right now. Please try again later.</p>
       )}
 
-      {recipes && recipes.length === 0 && (
+      {pages && pages.length === 0 && (
         <p>
           Nothing saved yet. Transcribe a page, then choose &quot;Save to my Heirloom&quot; on its keepsake.
         </p>
       )}
 
-      {recipes && recipes.length > 0 && (
-        <ul className="recipe-list">
-          {recipes.map((recipe) => (
-            <li key={recipe.id}>
-              <Link href={`/recipes/${recipe.id}`}>
-                {recipe.title || `Untitled ${getTemplate(recipe.template)?.multiple?.one ?? "page"}`}
-              </Link>
-              <span className="picker-hint">
-                {" "}
-                · saved <time dateTime={recipe.createdAt.toISOString()}>{dateFormat.format(recipe.createdAt)}</time>
-              </span>
+      {pages && pages.length > 0 && (
+        <ul className="page-cards">
+          {pages.map((page) => (
+            <li key={page.pageId}>
+              <article className="page-card">
+                {/* Decorative: the recipes' names beside it say what the page is. The route
+                    checks the owner, so next/image (which fetches without the cookie) can't be used. */}
+                <img
+                  className="page-card-thumb"
+                  src={`/api/library/pages/${page.pageId}/image`}
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                />
+                <div className="page-card-body">
+                  <p className="picker-hint">
+                    Saved <LocalDate iso={page.savedAt.toISOString()} />
+                  </p>
+                  <ol>
+                    {page.recipes.map((recipe) => (
+                      <li key={recipe.id}>
+                        <Link href={`/recipes/${recipe.id}`}>
+                          {recipe.title || `Untitled ${getTemplate(recipe.template)?.multiple?.one ?? "page"}`}
+                        </Link>
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+              </article>
             </li>
           ))}
         </ul>

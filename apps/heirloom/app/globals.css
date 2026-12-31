@@ -296,9 +296,29 @@ main:has(.keepsake) { max-width: 84rem; }
 .layout-thumb-modern { grid-template-rows: 2fr 3fr; }
 .layout-thumb-original-first { grid-template-columns: 3fr 2fr; }
 
-/* "My recipes": the saved list. */
-.recipe-list { font-family: var(--font-ui); padding-left: 1.25rem; }
-.recipe-list li { margin-bottom: var(--space-1); overflow-wrap: anywhere; }
+/* "My recipes": one card per saved page, its recipes inside. */
+.page-cards { list-style: none; margin: 0; padding: 0; font-family: var(--font-ui); }
+.page-card {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
+  margin-bottom: var(--space-2);
+  padding: var(--space-2);
+  border: 1px solid var(--color-muted);
+  border-radius: var(--radius);
+}
+.page-card-thumb {
+  flex: 0 0 6rem;
+  width: 6rem;
+  height: 8rem;
+  object-fit: cover;
+  border: 1px solid var(--color-muted);
+  border-radius: calc(var(--radius) / 2);
+}
+.page-card-body { flex: 1 1 auto; min-width: 0; }
+.page-card-body .picker-hint { margin: 0 0 var(--space-1); }
+.page-card ol { margin: 0; padding-left: 1.25rem; }
+.page-card li { margin-bottom: calc(var(--space-1) / 2); overflow-wrap: anywhere; }
 
 /* "Save to my Heirloom" and its quiet status line. */
 .save-panel { margin: var(--space-2) 0; }

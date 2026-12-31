@@ -278,22 +278,39 @@ export async function updatePageRecipes(update: {
   }
 }
 
-// One row of "My recipes".
-export type RecipeListItem = { id: string; title: string; template: string; createdAt: Date };
+// One card of "My recipes": a saved page and the recipes saved from it, in page order.
+export type SavedPageCard = {
+  pageId: string;
+  savedAt: Date;
+  recipes: { id: string; title: string; template: string }[];
+};
 
-// Every recipe this owner has saved, newest first. Null if the database could not be reached.
-export async function listRecipes(ownerId: number): Promise<RecipeListItem[] | null> {
+// Every page this owner has saved, newest first, each with its recipes in their order on
+// the page. Null if the database could not be reached. A recipe belongs to the first page
+// in its `source` (today it has exactly one).
+export async function listSavedPages(ownerId: number): Promise<SavedPageCard[] | null> {
   const sql = getDb();
   if (!sql) return null;
   try {
-    const rows = await sql<{ id: string; title: string; template: string; created_at: Date }[]>`
-      select id, title, template, created_at from recipes
-      where owner = ${ownerId}
-      order by created_at desc, (source->0->>'position')::int, id
-    `; // recipes saved together share a time: keep them in their order on the page
-    return rows.map((row) => ({ id: row.id, title: row.title, template: row.template, createdAt: row.created_at }));
+    const rows = await sql<{ page_id: string; saved_at: Date; id: string; title: string; template: string }[]>`
+      select pages.id as page_id, pages.created_at as saved_at, recipes.id, recipes.title, recipes.template
+      from pages join recipes on recipes.owner = pages.owner
+        and recipes.source->0->>'page_id' = pages.id::text
+      where pages.owner = ${ownerId}
+      order by pages.created_at desc, pages.id, (recipes.source->0->>'position')::int, recipes.id
+    `;
+    const cards: SavedPageCard[] = [];
+    for (const row of rows) {
+      let card = cards.at(-1);
+      if (card?.pageId !== row.page_id) {
+        card = { pageId: row.page_id, savedAt: row.saved_at, recipes: [] };
+        cards.push(card);
+      }
+      card.recipes.push({ id: row.id, title: row.title, template: row.template });
+    }
+    return cards;
   } catch {
-    console.error("library: could not reach the database to list recipes");
+    console.error("library: could not reach the database to list saved pages");
     return null;
   }
 }
