@@ -45,7 +45,7 @@ Public repo. Built mostly by agents under the guardrails in this repo; Roger rev
 4. Use semantic HTML and native elements first; every control works by keyboard.
 5. Style with the CSS variables in `globals.css`; don't hard-code colours or spacing.
 6. After editing, run `pnpm typecheck` and report the result.
-7. After writing a plan, and after every change before reporting, run the reviewer subagent. Fix its blockers first. Start every report with the reviewer's verdict (clean / minor / blocker) and its remaining points. A report without a verdict is not done.
+7. After writing a plan, and after every change before reporting, run the reviewer subagent once. Fix its blockers, file its minor points in the plan's Later section without asking me, and start every report with its verdict (clean / minor / blocker). A report without a verdict is not done.
 8. Never commit, push, or rewrite git history. Roger reviews and commits.
 9. Save every approved plan to docs/plans/<name>.md and keep its Progress section up to date. After a restart, read it before doing anything.
 

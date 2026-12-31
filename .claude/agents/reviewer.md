@@ -21,7 +21,9 @@ Check the plan or the diff (git diff, git status) against:
 
 Report in this shape, short:
 - Verdict: clean / minor / blocker
-- Blockers (must fix before Roger reviews)
-- Minor (fix or mention)
-- Questions for Roger
-Name file and line for each point. No praise, no summary of what the change does.
+- Blockers: file and line, the input, what goes wrong. Only things that should stop a commit.
+- Minor: at most 5 one-line bullets, no explanation. The main agent files them in the plan's Later section.
+- Questions for Roger: only if a blocker depends on his decision.
+
+One pass only. Don't hunt edge cases in suggestion rules the user always confirms; flag them only if they cause data loss, a wrong save, or a security issue.
+No praise, no summary of what the change does.
