@@ -104,6 +104,12 @@ export type Template<Fields> = {
   // (a two-letter code), which the template's schema must then ask for. A missing
   // language or word falls back to "en", then to the spec's own heading or label.
   words?: Record<string, Record<string, string>>;
+  // Continued documents (lib/continuity.ts): the words writers of this kind of document use
+  // for "this carries on", per language, added to the ones common to every document.
+  //   markers  may begin the rest or end what came before: { en: ["continued"] }
+  //   onward   only ever point to a page that follows: { en: ["see page"] }
+  // A marker never changes a title: titles are shown and saved exactly as written.
+  continuation?: { markers?: Record<string, string[]>; onward?: Record<string, string[]> };
   multiple?: {
     prompt: string;       // used instead of `prompt`: must say to return each document separately
     one: string;          // the noun the core uses for one document, e.g. "recipe"

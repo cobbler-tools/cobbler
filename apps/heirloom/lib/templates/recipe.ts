@@ -94,6 +94,14 @@ export const recipeTemplate: Template<RecipeFields> = {
     en: { ingredients: "Ingredients", method: "Method", notes: "Notes" },
     fr: { ingredients: "Ingrédients", method: "Préparation", notes: "Notes" },
   },
+  // How a recipe book points to where a recipe carries on: "see page 12", "voir page 2".
+  // The words common to every document ("suite", "cont'd", "T.S.V.P.") are in lib/continuity.ts.
+  continuation: {
+    onward: {
+      en: ["see page"],
+      fr: ["voir page"],
+    },
+  },
   multiple: {
     prompt:
       "This handwritten page may hold one recipe or several. Transcribe every recipe on it exactly as written, " +

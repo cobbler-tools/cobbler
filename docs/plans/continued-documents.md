@@ -34,10 +34,63 @@ Amendments (Roger, 2026-12-31)
 
 Progress
 
-- Change 1 is written, on Roger's text go-ahead, and waits for his review and commit:
-  lib/continuity.ts (new), continuation on Template in lib/templates/types.ts, the
-  recipe's markers in lib/templates/recipe.ts. Nothing calls it yet. The made-up-data test
-  passed (37 checks); pnpm typecheck passes; pnpm build not yet run.
+- Change 1 is written and waits for Roger's review and commit: lib/continuity.ts (new),
+  continuation on Template in lib/templates/types.ts, the recipe's markers in
+  lib/templates/recipe.ts. Nothing calls it yet. pnpm typecheck and pnpm build pass; the
+  made-up-data test passes (105 checks; it is run from outside the repo, not committed).
+- Reviewed three times. The first review's 14 points are fixed. Settled with Roger after
+  the second review:
+  - Markers are of two kinds. "markers" may begin the rest or end what came before
+    (continued, cont'd, suite, suite et fin). "onward" only ever point to a page that
+    follows (see over, voir au verso, T.S.V.P., P.T.O., over, à suivre, see page) and never
+    make a title "start mid-way". The template field is continuation: { markers?, onward? };
+    the recipe adds only onward "see page" / "voir page".
+  - An onward marker in a title is ignored: it does not make the part end cut off.
+  - End detection is section 2's last line only, with one addition: the document's last
+    written line is nothing but a marker, or closes with one in brackets. Lines and fields the visitor added
+    are not the writer's and are left out.
+  - A page number alone asks the question only if the part has no title, or shares its
+    title with a part on another page.
+  - For comparing, "Tarte au sucre (2)" is "Tarte au sucre": a page reference in brackets
+    is dropped, like a marker. Never for showing or saving.
+  - Clear match is as in section 3: cut off and the page just before in the same pick. The
+    same title is a ranking reason, not enough to be clear.
+  - A line over 200 characters is never searched for a marker.
+- Change 3 must refuse to join, as the rest, a part that is already the first part of a
+  joined document (Roger, 2026-12-31).
+- Sections 1 and 2 below still carry two superseded lines (the recipe getting "suite"; no
+  title meaning a continuation). The amendments and the points above override them.
+
+Later (minor points left by the third review of change 1; not fixed, by Roger's decision)
+
+1. plain and readPageNumber have no length cap and are slow on very long input (about 2 s
+   at 32,000 characters). titleWithoutMarker returns an over-long title at full length, so
+   the ranking functions inherit this. Harmless today: nothing calls them and the saved
+   title is capped at 300 characters. Cap the input before change 2 or 3 passes them the
+   model's page field or a title taken from the fields.
+2. "Tarte au sucre (2) (suite)" compares as "Tarte au sucre (2)": a page reference before
+   the marker is not dropped. "(suite) (2)" works.
+3. Any number in closing brackets is taken as a page reference when comparing: "Gateau
+   (1972)" compares as "Gateau", "Biscuits (24)" as "Biscuits". No cap at 999 as in
+   readPageNumber.
+4. A title that is only an onward marker ("Over", "T.S.V.P.") compares as "", so it counts
+   as no title, and a page number above 1 alone then asks the question.
+5. startMarker loses a closing full stop when it comes from a title ("Cont." gives
+   "Cont"), through documentTitle. Computed only, never saved.
+6. An old page titled "Tarte au sucre (2)" is never asked about: pages read before change
+   2 have no stored page number, and dropping the page reference is for comparing only.
+   Open question for Roger: is that intended?
+7. A page reference is not dropped from a title that is over 200 characters only because
+   of surrounding spaces. One comment line in continuity.ts is over-long.
+8. "Makes 12 (see page 4)" as a last line reads as cut off; so does a bare "cont" or "Over".
+9. Comments in lib/continuity.ts use recipe examples; no identifier or logic does.
+10. Marker gaps from the second review: "See p. 4", "Turn over", "Please turn over",
+    "Tournez s.v.p.", "see back", "Suite: tarte au sucre", "(suite) Tarte". Titles read as
+    a marker: "Suite 16", "Cont 2", "Sugar, cont".
+11. readPageNumber reads dates and fractions as page numbers ("12 mars", "1/2 cup"). Fine
+    only while it is given nothing but the model's page-number field.
+12. In one pick, a far page numbered 1 can be the clear match for an untitled page 2;
+    nothing requires nearness. Several two-sided cards in one pick give no clear match.
 - The boolean schema type moves to change 2, where it is first used.
 - sql/006_document_parts.sql is not written yet: it is created in change 3.
 
