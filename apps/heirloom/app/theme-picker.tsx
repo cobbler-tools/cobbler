@@ -2,20 +2,16 @@
 
 // Lets the visitor choose the app's colour theme.
 // 1. A native <select>: "Match device" plus every theme in lib/themes.ts.
-// 2. The choice is applied by setting data-theme on <html> and saved in this
+// 2. The choice is applied by setting the theme's class on <html> and saved in this
 //    browser's local storage. "Match device" clears the saved choice.
 // 3. While matching the device, follow it if its setting changes.
 // The script in layout.tsx applies the saved theme before first paint; this
 // component only reads the saved choice once it is running in the browser.
 import { useEffect, useState } from "react";
-import { deviceTheme, isThemeId, THEME_STORAGE_KEY, THEMES, type ThemeId } from "../lib/themes";
+import { applyTheme, deviceTheme, isThemeId, THEME_STORAGE_KEY, THEMES, type ThemeId } from "../lib/themes";
 
 type Choice = ThemeId | "device";
 const DARK_QUERY = "(prefers-color-scheme: dark)";
-
-function apply(theme: ThemeId) {
-  document.documentElement.setAttribute("data-theme", theme);
-}
 
 export function ThemePicker() {
   const [choice, setChoice] = useState<Choice>("device");
@@ -31,7 +27,7 @@ export function ThemePicker() {
   useEffect(() => {
     if (choice !== "device") return;
     const query = window.matchMedia(DARK_QUERY);
-    const follow = () => apply(deviceTheme(query.matches));
+    const follow = () => applyTheme(deviceTheme(query.matches));
     query.addEventListener("change", follow);
     return () => query.removeEventListener("change", follow);
   }, [choice]);
@@ -39,7 +35,7 @@ export function ThemePicker() {
   function handleChange(event: React.ChangeEvent<HTMLSelectElement>) {
     const next: Choice = isThemeId(event.target.value) ? event.target.value : "device";
     setChoice(next);
-    apply(next === "device" ? deviceTheme(window.matchMedia(DARK_QUERY).matches) : next);
+    applyTheme(next === "device" ? deviceTheme(window.matchMedia(DARK_QUERY).matches) : next);
     try {
       if (next === "device") localStorage.removeItem(THEME_STORAGE_KEY);
       else localStorage.setItem(THEME_STORAGE_KEY, next);

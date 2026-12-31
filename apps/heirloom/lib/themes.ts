@@ -1,7 +1,8 @@
 // The colour themes of the app (not of the keepsake page, which always stays paper).
-// Adding a theme = one entry here + one [data-theme="<id>"] block of colour
-// variables in globals.css. `dark` tells the "match device" choice which theme
-// suits a device set to dark.
+// The id is the class the Material Theme Builder export uses for that theme
+// (app/theme/css/<id>.css), and it is set on <html>. Adding a theme = one entry here
+// + its export file loaded in layout.tsx. `dark` tells the "match device" choice
+// which theme suits a device set to dark.
 export const THEMES = [
   { id: "light", label: "Light", dark: false },
   { id: "dark", label: "Dark (warm)", dark: true },
@@ -21,7 +22,13 @@ export function deviceTheme(prefersDark: boolean): ThemeId {
   return prefersDark ? "dark" : "light";
 }
 
+// Puts one theme's class on <html> and takes the others off.
+export function applyTheme(theme: ThemeId) {
+  for (const { id } of THEMES) document.documentElement.classList.toggle(id, id === theme);
+}
+
 // Runs in <head> before the page is painted, so the right theme shows from the
-// first frame. Plain text because it is inlined into the HTML; it only accepts
-// theme ids from the list above.
-export const themeScript = `(function(){try{var ids=${JSON.stringify(THEMES.map((theme) => theme.id))};var t=localStorage.getItem(${JSON.stringify(THEME_STORAGE_KEY)});if(ids.indexOf(t)<0){t=window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"}document.documentElement.setAttribute("data-theme",t)}catch(e){}})()`;
+// first frame: the saved choice, or else the device's setting ("match device").
+// Plain text because it is inlined into the HTML; it only accepts theme ids from
+// the list above. If storage can't be read, it still follows the device.
+export const themeScript = `(function(){var ids=${JSON.stringify(THEMES.map((theme) => theme.id))};var t=null;try{t=localStorage.getItem(${JSON.stringify(THEME_STORAGE_KEY)})}catch(e){}if(ids.indexOf(t)<0){t=window.matchMedia("(prefers-color-scheme: dark)").matches?${JSON.stringify(deviceTheme(true))}:${JSON.stringify(deviceTheme(false))}}var c=document.documentElement.classList;for(var i=0;i<ids.length;i++){c.toggle(ids[i],ids[i]===t)}})()`;

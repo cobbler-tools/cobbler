@@ -10,7 +10,6 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { isUuid, loadRecipePage } from "../../../lib/library";
 import { getSession } from "../../../lib/session";
-import { ThemePicker } from "../../theme-picker";
 import { SignIn } from "../sign-in";
 import { SavedKeepsake } from "./saved-keepsake";
 
@@ -21,7 +20,6 @@ export default async function Recipe({ params }: { params: Promise<{ id: string 
   if (!session) {
     return (
       <main>
-        <ThemePicker />
         <h1>Heirloom</h1>
         <section className="picker">
           <p>Sign in with your email to open this recipe.</p>
@@ -36,7 +34,6 @@ export default async function Recipe({ params }: { params: Promise<{ id: string 
 
   return (
     <main>
-      <ThemePicker />
       <p className="tagline screen-only">
         <Link href="/recipes">My recipes</Link>
       </p>

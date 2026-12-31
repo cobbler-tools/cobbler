@@ -5,6 +5,7 @@ import { themeScript } from "../lib/themes";
 import "./theme/css/light.css";
 import "./theme/css/dark.css";
 import "./globals.css";
+import { AppBar } from "./app-bar";
 
 // Keepsake page fonts, served from this site (next/font downloads them at build time).
 // Exposed as CSS variables; only the keepsake page uses them (see globals.css).
@@ -19,18 +20,21 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    // data-theme is corrected by the script below before first paint (saved choice, or
-    // the device's setting), so React is told not to treat that change as a mismatch.
+    // The theme class ("light" here) is corrected by the script below before first paint
+    // (saved choice, or the device's setting), so React is told not to treat that change
+    // as a mismatch.
     <html
       lang="en"
-      data-theme="light"
-      className={`${keepsakeSerif.variable} ${keepsakeSans.variable}`}
+      className={`light ${keepsakeSerif.variable} ${keepsakeSans.variable}`}
       suppressHydrationWarning
     >
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
-      <body>{children}</body>
+      <body>
+        <AppBar />
+        {children}
+      </body>
     </html>
   );
 }

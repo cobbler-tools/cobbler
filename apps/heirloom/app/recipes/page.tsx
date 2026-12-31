@@ -11,7 +11,6 @@ import Link from "next/link";
 import { listSavedPages } from "../../lib/library";
 import { getSession } from "../../lib/session";
 import { getTemplate } from "../../lib/templates";
-import { ThemePicker } from "../theme-picker";
 import { DeleteRecipe } from "./delete-recipe";
 import { LocalDate } from "./local-date";
 import { SignIn } from "./sign-in";
@@ -24,7 +23,6 @@ export default async function Recipes() {
 
   return (
     <main>
-      <ThemePicker />
       {/* Takes focus after a delete, when the button that had it is gone. */}
       <h1 id="recipes-heading" tabIndex={-1}>
         My recipes

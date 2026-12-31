@@ -1,7 +1,7 @@
 /* Colour.
    App colours are the Material 3 tokens (--md-sys-color-*) in theme/css/light.css and
    dark.css, the Material Theme Builder export; layout.tsx loads them. Never copy their
-   values here. Until the shell is restyled, the app still uses the --color-* themes below.
+   values here. The list of themes is in lib/themes.ts; the chosen one is a class on <html>.
    The keepsake page is not Material: it has its own paper colours (--keepsake-*), the
    same in every theme and in print. */
 :root {
@@ -14,31 +14,20 @@
   --keepsake-flag: #fbe8b0;
 }
 
-/* App themes (to be replaced by the Material tokens). The list is in lib/themes.ts. */
-:root,
-[data-theme="light"] {
-  color-scheme: light;
-  --color-ink: #1e1e1e;
-  --color-paper: #faf6ef;
-  --color-accent: #8a4b2a;
-  --color-on-accent: #ffffff;
-  --color-muted: #6a6a6a;
-  --color-error: #a32020;
-  --color-flag: #fbe8b0;
-}
+/* Native controls and scrollbars follow the theme. */
+.light { color-scheme: light; }
+.dark { color-scheme: dark; }
 
-/* Dark, warm: screen only. */
-@media screen {
-  [data-theme="dark"] {
-    color-scheme: dark;
-    --color-ink: #f0e6d8;
-    --color-paper: #1f1814;
-    --color-accent: #d99a6c;
-    --color-on-accent: #1f1814;
-    --color-muted: #b3a596;
-    --color-error: #f29b8b;
-    --color-flag: #4a3a12;
-  }
+/* Temporary: the old colour names, pointed at the Material tokens, for the parts of the
+   shell that are not restyled yet. Removed once nothing outside the keepsake uses them. */
+:root {
+  --color-ink: var(--md-sys-color-on-surface);
+  --color-paper: var(--md-sys-color-surface);
+  --color-accent: var(--md-sys-color-primary);
+  --color-on-accent: var(--md-sys-color-on-primary);
+  --color-muted: var(--md-sys-color-on-surface-variant);
+  --color-error: var(--md-sys-color-error);
+  --color-flag: var(--md-sys-color-tertiary-container);
 }
 
 /* The page stays paper in every theme, so the preview matches what prints. Controls
@@ -178,16 +167,19 @@
   --md-sys-state-disabled-container-opacity: 0.12;
   --md-sys-state-focus-indicator-thickness: 3px;
   --md-sys-state-focus-indicator-outer-offset: 2px;
+
+  /* Component sizes M3 fixes */
+  --md-comp-top-app-bar-small-container-height: 4rem;
 }
 
 * { box-sizing: border-box; }
 
 body {
   margin: 0;
-  background: var(--color-paper);
-  color: var(--color-ink);
-  font-family: var(--font-body);
-  line-height: 1.5;
+  background: var(--md-sys-color-surface);
+  color: var(--md-sys-color-on-surface);
+  font: var(--md-sys-typescale-body-large-weight) var(--md-sys-typescale-body-large-size) / var(--md-sys-typescale-body-large-line-height) var(--md-sys-typescale-body-large-font);
+  letter-spacing: var(--md-sys-typescale-body-large-tracking);
 }
 
 main {
@@ -196,27 +188,77 @@ main {
   padding: var(--space-3) var(--space-2);
 }
 
-h1 { font-size: 2.25rem; margin: 0 0 var(--space-1); }
+/* Headings of the app shell. The keepsake page sets its own. */
+h1:not(.keepsake *) {
+  margin: 0 0 var(--space-1);
+  font: var(--md-sys-typescale-headline-large-weight) var(--md-sys-typescale-headline-large-size) / var(--md-sys-typescale-headline-large-line-height) var(--md-sys-typescale-headline-large-font);
+  letter-spacing: var(--md-sys-typescale-headline-large-tracking);
+}
+h2:not(.keepsake *) {
+  font: var(--md-sys-typescale-headline-small-weight) var(--md-sys-typescale-headline-small-size) / var(--md-sys-typescale-headline-small-line-height) var(--md-sys-typescale-headline-small-font);
+  letter-spacing: var(--md-sys-typescale-headline-small-tracking);
+}
+h3:not(.keepsake *) {
+  font: var(--md-sys-typescale-title-large-weight) var(--md-sys-typescale-title-large-size) / var(--md-sys-typescale-title-large-line-height) var(--md-sys-typescale-title-large-font);
+  letter-spacing: var(--md-sys-typescale-title-large-tracking);
+}
 
-/* Theme picker: a small labelled select, top right */
+/* Top app bar (M3 small): the app's name, the main links, the theme picker.
+   It scrolls away with the page, so it never covers the keepsake's sidebar. */
+.app-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  min-height: var(--md-comp-top-app-bar-small-container-height);
+  padding: var(--space-1) var(--space-2);
+  background: var(--md-sys-color-surface);
+  color: var(--md-sys-color-on-surface);
+}
+.app-bar-title {
+  color: inherit;
+  text-decoration: none;
+  font: var(--md-sys-typescale-title-large-weight) var(--md-sys-typescale-title-large-size) / var(--md-sys-typescale-title-large-line-height) var(--md-sys-typescale-title-large-font);
+  letter-spacing: var(--md-sys-typescale-title-large-tracking);
+}
+.app-bar nav { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.app-bar nav a {
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--md-sys-shape-corner-full);
+  color: var(--md-sys-color-primary);
+  text-decoration: none;
+  font: var(--md-sys-typescale-label-large-weight) var(--md-sys-typescale-label-large-size) / var(--md-sys-typescale-label-large-line-height) var(--md-sys-typescale-label-large-font);
+  letter-spacing: var(--md-sys-typescale-label-large-tracking);
+}
+.app-bar nav a:hover {
+  background: color-mix(in srgb, var(--md-sys-color-primary) calc(var(--md-sys-state-hover-state-layer-opacity) * 100%), transparent);
+}
+.app-bar a:focus-visible,
+.theme-picker select:focus-visible {
+  outline: var(--md-sys-state-focus-indicator-thickness) solid var(--md-sys-color-secondary);
+  outline-offset: var(--md-sys-state-focus-indicator-outer-offset);
+}
+.app-bar-title:focus-visible { border-radius: var(--md-sys-shape-corner-extra-small); }
+
+/* Theme picker: a small labelled select at the end of the bar */
 .theme-picker {
   display: flex;
-  justify-content: flex-end;
   align-items: center;
   gap: var(--space-1);
-  margin: 0 0 var(--space-2);
-  font: 0.9rem var(--font-ui);
-  color: var(--color-muted);
+  margin: 0 0 0 auto;
+  color: var(--md-sys-color-on-surface-variant);
+  font: var(--md-sys-typescale-label-large-weight) var(--md-sys-typescale-label-large-size) / var(--md-sys-typescale-label-large-line-height) var(--md-sys-typescale-label-large-font);
+  letter-spacing: var(--md-sys-typescale-label-large-tracking);
 }
 .theme-picker select {
   padding: calc(var(--space-1) / 2) var(--space-1);
-  border: 1px solid var(--color-muted);
-  border-radius: var(--radius);
-  background: var(--color-paper);
-  color: var(--color-ink);
+  border: 1px solid var(--md-sys-color-outline);
+  border-radius: var(--md-sys-shape-corner-extra-small);
+  background: var(--md-sys-color-surface);
+  color: var(--md-sys-color-on-surface);
   font: inherit;
+  letter-spacing: inherit;
 }
-.theme-picker select:focus-visible { outline: 3px solid var(--color-ink); outline-offset: 2px; }
 
 .tagline { font-family: var(--font-ui); color: var(--color-muted); margin: 0 0 var(--space-3); }
 
@@ -488,6 +530,7 @@ h1:focus-visible { outline: 3px solid var(--color-ink); outline-offset: 2px; }
   font-family: var(--font-keepsake-serif);
   font-size: 1.125rem;
   line-height: 1.45;
+  letter-spacing: normal; /* not the app shell's letter spacing */
 }
 .keepsake-original { margin: 0; }
 /* The original sits in the zoom frame (see "Zoomable page"), which draws the border. */
@@ -790,7 +833,8 @@ h1:focus-visible { outline: 3px solid var(--color-ink); outline-offset: 2px; }
 
 @media print {
   .screen-only { display: none !important; }
-  body { background: none; }
+  /* Paper ink, whatever the app's theme: the dark theme must never reach the printer. */
+  body { background: none; color: var(--keepsake-ink); }
   main,
   main:has(.keepsake) { max-width: none; padding: 0; }
   .picker { margin-top: 0; }
