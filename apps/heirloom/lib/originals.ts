@@ -1,5 +1,6 @@
-// Private storage for the original page images, server-side only. Never import this
-// from client code.
+// Private storage for the page images, server-side only. Never import this from client code.
+// A page has up to three files: the original (the print copy), a thumbnail for "My recipes",
+// and the smaller copy that is sent to the model for reading.
 // 1. On Cloudflare: the private R2 bucket behind the `ORIGINALS` binding. The bucket has
 //    no public address; an image leaves it only through the owner-checked route
 //    app/api/library/pages/[id]/image.
@@ -25,12 +26,21 @@ type Store = { kind: "bucket"; bucket: Bucket } | { kind: "folder" } | null;
 
 const LOCAL_FOLDER = ".local-originals";
 
-// Keys are "originals/<owner id>/<page id>": the owner's numeric id and the page's uuid.
-// Every function checks this shape, so a key can never name a path outside the store.
-const KEY_SHAPE = /^originals\/(\d+)\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+// Keys are "<kind>/<owner id>/<page id>": which of the page's files, the owner's numeric id
+// and the page's uuid. Every function checks this shape, so a key can never name a path
+// outside the store.
+const KEY_SHAPE = /^(originals|thumbnails|models)\/(\d+)\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
 
 export function originalKey(ownerId: number, pageId: string): string {
   return `originals/${ownerId}/${pageId}`;
+}
+
+export function thumbnailKey(ownerId: number, pageId: string): string {
+  return `thumbnails/${ownerId}/${pageId}`;
+}
+
+export function modelCopyKey(ownerId: number, pageId: string): string {
+  return `models/${ownerId}/${pageId}`;
 }
 
 function isBucket(value: unknown): value is Bucket {
@@ -53,13 +63,18 @@ function getStore(): Store {
   return process.env.NODE_ENV === "development" ? { kind: "folder" } : null;
 }
 
-// The local file for a key: <app directory>/.local-originals/<owner id>/<page id>.
-// The parts come from KEY_SHAPE (digits and a uuid), so they cannot contain a path separator.
-async function localPath(ownerId: string, pageId: string): Promise<{ folder: string; file: string }> {
+// The local file for a key: <app directory>/.local-originals/<owner id>/<page id>, with
+// ".thumbnail" or ".model" added for those two kinds (the original has no ending, as before).
+// The parts come from KEY_SHAPE (a fixed word, digits and a uuid), so they cannot contain a
+// path separator.
+const LOCAL_ENDING: Record<string, string> = { originals: "", thumbnails: ".thumbnail", models: ".model" };
+
+async function localPath(parts: RegExpExecArray): Promise<{ folder: string; file: string }> {
+  const [, kind, ownerId, pageId] = parts;
   const { join } = await import("node:path");
   // turbopackIgnore: a runtime path, not something to trace or bundle.
   const folder = join(/* turbopackIgnore: true */ process.cwd(), LOCAL_FOLDER, ownerId);
-  return { folder, file: join(folder, pageId) };
+  return { folder, file: join(folder, pageId + LOCAL_ENDING[kind]) };
 }
 
 function isMissingFile(error: unknown): boolean {
@@ -79,7 +94,7 @@ export async function putOriginal(key: string, bytes: Uint8Array, type: PageType
       await store.bucket.put(key, bytes, { httpMetadata: { contentType: type } });
     } else {
       const { mkdir, writeFile } = await import("node:fs/promises");
-      const { folder, file } = await localPath(parts[1], parts[2]);
+      const { folder, file } = await localPath(parts);
       await mkdir(folder, { recursive: true });
       await writeFile(file, bytes);
     }
@@ -104,7 +119,7 @@ export async function getOriginal(key: string): Promise<Uint8Array | null> {
       return object ? new Uint8Array(await object.arrayBuffer()) : null;
     }
     const { readFile } = await import("node:fs/promises");
-    const { file } = await localPath(parts[1], parts[2]);
+    const { file } = await localPath(parts);
     return new Uint8Array(await readFile(file));
   } catch (error) {
     if (!isMissingFile(error)) console.error(`originals: get failed for ${key}`);
@@ -125,7 +140,7 @@ export async function deleteOriginal(key: string): Promise<boolean> {
       await store.bucket.delete(key);
     } else {
       const { rm } = await import("node:fs/promises");
-      const { file } = await localPath(parts[1], parts[2]);
+      const { file } = await localPath(parts);
       await rm(file, { force: true });
     }
     return true;

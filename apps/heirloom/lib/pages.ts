@@ -20,6 +20,22 @@ export function sniffPageType(bytes: Uint8Array): PageType | null {
   return null;
 }
 
+// Library first: the browser makes three JPEG copies of each photo before upload, so the
+// visitor never has to think about sizes. Long side in pixels (a photo is never enlarged)
+// and JPEG quality from 0 to 1.
+//   print copy   kept; what the keepsake shows and prints (3300px is 11in at 300dpi)
+//   model copy   kept; what is sent to the model for reading
+//   thumbnail    kept; the small picture on "My recipes"
+export const PRINT_COPY = { longSide: 3300, quality: 0.9 } as const;
+export const MODEL_COPY = { longSide: 1600, quality: 0.85 } as const;
+export const THUMBNAIL = { longSide: 400, quality: 0.8 } as const;
+
+// The most the server accepts for each copy. The browser lowers a copy's quality until
+// it fits, so these are a backstop the visitor should never meet.
+export const MAX_PRINT_COPY_BYTES = 10 * 1024 * 1024;
+export const MAX_MODEL_COPY_BYTES = 3 * 1024 * 1024;
+export const MAX_THUMBNAIL_BYTES = 512 * 1024;
+
 // The model API allows 10 MB per image after base64 encoding, which adds a third.
 export const MAX_PAGE_BYTES = 7 * 1024 * 1024;
 export const MAX_PAGE_LABEL = "7 MB";
