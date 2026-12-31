@@ -52,6 +52,8 @@ type KeepsakeScreenProps = {
   note?: string; // e.g. how many free pages are left
   save?: SaveControls; // set when the keepsake can be saved to the visitor's library
   onChooseAnother: () => void;
+  leaveLabel?: string; // the button that leaves this screen; "Choose another page" by default
+  focusDocumentId?: string; // the document to start on, when the page was opened for one of them
 };
 
 // Saving, as the caller runs it. This screen only shows the button and the status line.
@@ -151,14 +153,19 @@ export function KeepsakeScreen({
   note,
   save,
   onChooseAnother,
+  leaveLabel = "Choose another page",
+  focusDocumentId,
 }: KeepsakeScreenProps) {
   // The Save button goes away once the page is saved: if it had focus, hand focus to the
   // status line that takes its place, so keyboard users are not left nowhere.
   const saveStatusRef = useRef<HTMLParagraphElement>(null);
   const isSaved = save?.saved ?? false;
+  const wasSaved = useRef(isSaved);
   useEffect(() => {
-    // Focus is on the page itself only when the element that had it was just removed.
-    if (isSaved && document.activeElement === document.body) saveStatusRef.current?.focus();
+    // Only when the page has just been saved here (not when it opens already saved). Focus
+    // is on the page itself only when the element that had it was just removed.
+    if (isSaved && !wasSaved.current && document.activeElement === document.body) saveStatusRef.current?.focus();
+    wasSaved.current = isSaved;
   }, [isSaved]);
 
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -224,8 +231,16 @@ export function KeepsakeScreen({
     setAnnouncement(`Merge undone. ${lastMerge.before.length} ${nouns.many} on this page.`);
   }
 
-  // Tell keyboard and screen-reader users that the screen has changed.
-  useEffect(() => headingRef.current?.focus(), []);
+  // Tell keyboard and screen-reader users that the screen has changed. A page opened for
+  // one of several documents starts on that document; otherwise on the screen's heading.
+  useEffect(() => {
+    const chosen =
+      focusDocumentId && several
+        ? pageRef.current?.querySelector<HTMLElement>(`[data-document="${CSS.escape(focusDocumentId)}"]`)
+        : null;
+    (chosen ?? headingRef.current)?.focus();
+    // Once, when the screen opens.
+  }, []);
 
   // The keepsake is named after its first document, or after the one being printed alone.
   const named = documents.find((document) => document.id === printOnly) ?? documents[0];
@@ -408,7 +423,7 @@ export function KeepsakeScreen({
             {several ? "Print or save the whole page as PDF" : "Print or save as PDF"}
           </button>
           <button type="button" className="cta cta-quiet" onClick={onChooseAnother}>
-            Choose another page
+            {leaveLabel}
           </button>
         </div>
         <p className="picker-hint">

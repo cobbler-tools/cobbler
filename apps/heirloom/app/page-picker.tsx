@@ -28,7 +28,7 @@ import { toReviewDocuments, toSavedFields, type ReviewDocument } from "../lib/re
 import { getTemplate } from "../lib/templates";
 import { EmailGate } from "./email-gate";
 import { KeepsakeScreen } from "./keepsake-screen";
-import { readRecipeIds, useAutoSave, type SavedPage } from "./use-auto-save";
+import { readRecipeIds, savedPageControls, useAutoSave, useLeaveWarning, type SavedPage } from "./use-auto-save";
 import {
   ACCEPTED_PAGE_EXTENSIONS,
   ACCEPTED_PAGE_TYPES,
@@ -111,16 +111,7 @@ export function PagePicker({ templateId, signedInAs }: PagePickerProps) {
   // Warn before a refresh or tab close would lose a running transcription or unsaved work.
   // Not after a conflict: nothing more can be saved from this tab, and the visitor has been
   // told to reload.
-  const hasUnsavedWork = transcribing || (unsaved && autoSave.state !== "conflict");
-  useEffect(() => {
-    if (!hasUnsavedWork) return;
-    const warn = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = ""; // older browsers need this to show the warning
-    };
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [hasUnsavedWork]);
+  useLeaveWarning(transcribing || (unsaved && autoSave.state !== "conflict"));
 
   // The file input is hidden during review; focus it once it is back.
   useEffect(() => {
@@ -322,12 +313,10 @@ export function PagePicker({ templateId, signedInAs }: PagePickerProps) {
     }
   }
 
-  // The quiet line under the Save button.
-  function saveStatus(): string {
-    if (!saved) return saving ? "Saving…" : "Not saved yet.";
-    if (autoSave.state === "conflict") return "Changes are no longer being saved from this tab.";
-    if (autoSave.state === "failed") return "Couldn't save.";
-    return unsaved ? "Saving…" : "Saved to your Heirloom.";
+  // After a conflict, "Reload" opens the page as it now is in the library.
+  function openSavedPage() {
+    const recipeId = saved && review ? review.map((document) => saved.recipeIds[document.id]).find(Boolean) : undefined;
+    window.location.assign(recipeId ? `/recipes/${recipeId}` : "/recipes");
   }
 
   async function handleSignOut() {
@@ -431,15 +420,15 @@ export function PagePicker({ templateId, signedInAs }: PagePickerProps) {
           note={usage === null ? undefined : usageText(usage)}
           save={
             signedInAs
-              ? {
-                  saved: saved !== null,
-                  busy: saving,
-                  status: saveStatus(),
-                  error: saved ? autoSave.error : saveError,
-                  onSave: handleSave,
-                  onRetry: autoSave.state === "failed" ? autoSave.retry : undefined,
-                  onReload: autoSave.state === "conflict" ? () => window.location.reload() : undefined,
-                }
+              ? saved
+                ? { saved: true, busy: false, onSave: handleSave, ...savedPageControls(autoSave, openSavedPage) }
+                : {
+                    saved: false,
+                    busy: saving,
+                    status: saving ? "Saving…" : "Not saved yet.",
+                    error: saveError,
+                    onSave: handleSave,
+                  }
               : undefined
           }
           onChooseAnother={handleRemove}

@@ -277,3 +277,86 @@ export async function updatePageRecipes(update: {
     return { ok: false, reason: "unavailable" };
   }
 }
+
+// One row of "My recipes".
+export type RecipeListItem = { id: string; title: string; template: string; createdAt: Date };
+
+// Every recipe this owner has saved, newest first. Null if the database could not be reached.
+export async function listRecipes(ownerId: number): Promise<RecipeListItem[] | null> {
+  const sql = getDb();
+  if (!sql) return null;
+  try {
+    const rows = await sql<{ id: string; title: string; template: string; created_at: Date }[]>`
+      select id, title, template, created_at from recipes
+      where owner = ${ownerId}
+      order by created_at desc, (source->0->>'position')::int, id
+    `; // recipes saved together share a time: keep them in their order on the page
+    return rows.map((row) => ({ id: row.id, title: row.title, template: row.template, createdAt: row.created_at }));
+  } catch {
+    console.error("library: could not reach the database to list recipes");
+    return null;
+  }
+}
+
+// A saved page as it is reopened: the page, and every recipe saved from it, in reading order.
+// `fields` is passed on as stored; the browser rebuilds it defensively (`fromSavedFields`).
+export type SavedPageData = {
+  pageId: string;
+  version: number;
+  imageName: string;
+  template: string;
+  layout: string;
+  recipes: { id: string; language: string; position: number; fields: unknown }[];
+};
+
+// The page a recipe was saved from, opened by one of its recipes' ids.
+// Null if the recipe is not this owner's (or does not exist); undefined if the database
+// could not be reached. Every statement names the owner.
+export async function loadRecipePage(ownerId: number, recipeId: string): Promise<SavedPageData | null | undefined> {
+  const sql = getDb();
+  if (!sql) return undefined;
+  try {
+   return await sql.begin(async (tx): Promise<SavedPageData | null> => {
+    // The recipe's page: the first one in its `source` (today a recipe has exactly one).
+    // `for share` holds off a save of this page until both reads are done, so the version
+    // and the recipes always belong together.
+    const [page] = await tx<{ id: string; version: number; original_filename: string | null }[]>`
+      select pages.id, pages.version, pages.original_filename
+      from recipes join pages on pages.owner = recipes.owner
+        and pages.id::text = recipes.source->0->>'page_id'
+      where recipes.id = ${recipeId} and recipes.owner = ${ownerId}
+      for share of pages
+    `;
+    if (!page) return null;
+
+    const rows = await tx<
+      { id: string; template: string; language: string | null; layout: string; fields: unknown; position: number | null }[]
+    >`
+      select recipes.id, recipes.template, recipes.language, recipes.layout, recipes.fields,
+             (select (entry->>'position')::int from jsonb_array_elements(recipes.source) as entry
+              where entry->>'page_id' = ${page.id} limit 1) as position
+      from recipes
+      where recipes.owner = ${ownerId} and recipes.source @> ${tx.json([{ page_id: page.id }])}
+      order by position, recipes.created_at, recipes.id
+    `;
+    if (rows.length === 0) return null;
+
+    return {
+      pageId: page.id,
+      version: page.version,
+      imageName: page.original_filename ?? "",
+      template: rows[0].template,
+      layout: rows[0].layout,
+      recipes: rows.map((row, index) => ({
+        id: row.id,
+        language: row.language ?? "",
+        position: index + 1,
+        fields: row.fields,
+      })),
+    };
+   });
+  } catch {
+    console.error("library: could not reach the database to open a recipe");
+    return undefined;
+  }
+}

@@ -32,6 +32,19 @@ export function readRecipeIds(recipeIds: unknown, sent: ReviewDocument[]): Recor
   return Object.fromEntries(sent.map((document, index) => [document.id, recipeIds[index] as string]));
 }
 
+// Warn before a refresh or tab close while `active` (something would be lost).
+export function useLeaveWarning(active: boolean): void {
+  useEffect(() => {
+    if (!active) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = ""; // older browsers need this to show the warning
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [active]);
+}
+
 export type AutoSave = {
   unsaved: boolean; // the screen shows something the library does not have
   state: "idle" | "saving" | "failed" | "conflict";
@@ -141,5 +154,24 @@ export function useAutoSave(
     retry: () => {
       if (saved && documents && state === "failed") void send(saved, documents, styleId);
     },
+  };
+}
+
+// What the keepsake screen shows for a page that is in the library: the quiet status line,
+// Retry after a failed save, and the reload notice after a conflict.
+export function savedPageControls(autoSave: AutoSave, onReload: () => void) {
+  const status =
+    autoSave.state === "conflict"
+      ? "Changes are no longer being saved from this tab."
+      : autoSave.state === "failed"
+        ? "Couldn't save."
+        : autoSave.unsaved
+          ? "Saving…"
+          : "Saved to your Heirloom.";
+  return {
+    status,
+    error: autoSave.error,
+    onRetry: autoSave.state === "failed" ? autoSave.retry : undefined,
+    onReload: autoSave.state === "conflict" ? onReload : undefined,
   };
 }

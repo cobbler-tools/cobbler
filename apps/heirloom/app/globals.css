@@ -296,6 +296,10 @@ main:has(.keepsake) { max-width: 84rem; }
 .layout-thumb-modern { grid-template-rows: 2fr 3fr; }
 .layout-thumb-original-first { grid-template-columns: 3fr 2fr; }
 
+/* "My recipes": the saved list. */
+.recipe-list { font-family: var(--font-ui); padding-left: 1.25rem; }
+.recipe-list li { margin-bottom: var(--space-1); overflow-wrap: anywhere; }
+
 /* "Save to my Heirloom" and its quiet status line. */
 .save-panel { margin: var(--space-2) 0; }
 .save-panel .picker-hint { margin: var(--space-1) 0 0; }
