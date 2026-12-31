@@ -26,6 +26,8 @@ export type FieldSpec =
       key: string;
       label: string;                 // shown above the input, e.g. "Title"
       kind: "text" | "longText";     // one line, or several lines
+      heading?: boolean;             // shown as a heading (e.g. a title): a single full stop at its
+                                     // end is not displayed or printed, though it stays in the text
       optional?: boolean;            // may be empty: not every page has it
     }
   | {

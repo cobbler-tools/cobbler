@@ -82,7 +82,7 @@ export const recipeTemplate: Template<RecipeFields> = {
   },
   parse: parseRecipe,
   fields: [
-    { key: "title", label: "Title", kind: "text" },
+    { key: "title", label: "Title", kind: "text", heading: true },
     { key: "servings", label: "Servings", kind: "text", optional: true },
     { key: "sections", label: "Sections", kind: "sections", sectionLabel: "Section", blocks: RECIPE_BLOCKS },
     { key: "notes", label: "Notes", kind: "longText", optional: true },

@@ -406,6 +406,12 @@ main:has(.keepsake) { max-width: 84rem; }
 .edit-extra:has(.edit-blend) { opacity: 0; }
 .edit:hover > .edit-extra,
 .edit:focus-within > .edit-extra { opacity: 1; }
+/* A heading's closing full stop: hidden on the page and never printed; it shows again
+   while the heading is being edited, so the text under the caret is the stored text. */
+.edit:not(:focus-within) > .edit-display .edit-closing-period { display: none; }
+@media print {
+  .edit-closing-period { display: none; }
+}
 /* A suggestion for an empty text: ghost text, never printed */
 .edit-ghost { color: var(--color-muted); font-style: italic; opacity: 0.6; }
 /* Added text (not the writer's words): lighter ink, on screen and in print, while

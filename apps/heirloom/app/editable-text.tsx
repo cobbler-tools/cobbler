@@ -18,12 +18,16 @@
 // 7. An empty text can carry a suggestion, shown in it as faint ghost text (screen only).
 //    Enter or the ✓ button uses it, typing replaces it, Escape dismisses it. Tab is left
 //    alone, so moving through the page by keyboard never accepts one by accident.
+// 8. A heading (a title, a section label) is shown without a single full stop at its
+//    end. The full stop stays in the text and comes back while the text is being edited,
+//    so what is typed is always what is stored. It is never printed.
 // 5. FieldHeading is the heading a layout puts above a field (e.g. "Notes"). It is the
 //    template's word, not the writer's, so the visitor can change it or clear it.
 import { createContext, useContext, useId } from "react";
 import { IllegibleText } from "../lib/illegible-text";
 import {
   hasIllegible,
+  splitTrailingPeriod,
   type MoveGroup,
   type MoveTarget,
   type ReviewLabel,
@@ -71,6 +75,7 @@ type EditableTextProps = {
   added?: boolean; // not the writer's words: shown in lighter ink unless blended
   blend?: boolean; // an added text shown like the writer's
   onBlend?: (blend: boolean) => void; // if given, the blend toggle sits beside the text
+  heading?: boolean; // a single full stop at the end is hidden, except while editing
   suggestion?: string; // offered while the text is empty
   onUseSuggestion?: () => void;
   onDismissSuggestion?: () => void;
@@ -117,6 +122,7 @@ export function EditableText({
   added,
   blend,
   onBlend,
+  heading,
   suggestion,
   onUseSuggestion,
   onDismissSuggestion,
@@ -126,6 +132,7 @@ export function EditableText({
   const empty = value === "";
   const offered = empty && suggestion ? suggestion : null;
   const showsAdded = added === true && !empty;
+  const closing = heading ? splitTrailingPeriod(value) : null;
 
   return (
     <span
@@ -138,6 +145,12 @@ export function EditableText({
           <span className="edit-ghost screen-only">{offered}</span>
         ) : empty ? (
           <span className="edit-placeholder screen-only">{placeholder ?? ""}</span>
+        ) : closing ? (
+          <>
+            <IllegibleText text={closing.before} />
+            <span className="edit-closing-period">.</span>
+            {closing.after}
+          </>
         ) : (
           <IllegibleText text={value} />
         )}
@@ -209,6 +222,7 @@ export function FieldText({ field }: { field: string }) {
       label={spec.label}
       value={typeof value === "string" ? value : ""}
       multiline={spec.kind === "longText"}
+      heading={spec.heading}
       placeholder={`Add ${spec.label.toLowerCase()}`}
       onChange={(text) => setField(field, text)}
       added={added}

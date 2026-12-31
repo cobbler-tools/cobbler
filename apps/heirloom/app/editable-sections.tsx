@@ -22,7 +22,7 @@
 // 5. After every change, focus is put somewhere sensible and the change is announced.
 // 6. An empty label or heading, and a block with no lines, are faint on screen and not printed.
 import { Fragment, useEffect, useRef } from "react";
-import { asSections, newId, newLine, type ReviewBlock, type ReviewSection } from "../lib/review";
+import { asSections, displayHeading, newId, newLine, type ReviewBlock, type ReviewSection } from "../lib/review";
 import type { BlockSpec } from "../lib/templates/types";
 import { EditableLines } from "./editable-list";
 import { EditableText, MergedNote, useEditing } from "./editable-text";
@@ -305,13 +305,14 @@ export function FieldSections({ field }: { field: string }) {
           <section
             className="keepsake-section"
             data-section={section.id}
-            aria-label={several ? labelText.trim() || name : undefined}
+            aria-label={several ? displayHeading(labelText).trim() || name : undefined}
           >
             <div className="keepsake-section-head">
               <h4 className="keepsake-section-label" data-empty={unlabeled ? "true" : undefined}>
                 <EditableText
                   label={`${name} label`}
                   value={labelText}
+                  heading
                   placeholder="Add a label"
                   onChange={(text) =>
                     changeSection(section.id, (current) => ({ ...current, label: { ...current.label, text } }))

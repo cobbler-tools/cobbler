@@ -182,9 +182,25 @@ export function toReviewDocuments(
   });
 }
 
-// A document's name: its first single-line field (for a recipe, its title). "" if blank.
+// Display rule for headings (a document's title, a section's label): a single full stop
+// at the end is not shown, so "Pâte." reads "Pâte". Looks only: the stored text keeps it,
+// exactly as transcribed. "..." is left alone. Returns the text before the full stop and
+// whatever follows it (spaces), or null if the rule doesn't apply.
+export function splitTrailingPeriod(text: string): { before: string; after: string } | null {
+  const match = /^([\s\S]*[^.\s])\.(\s*)$/.exec(text);
+  return match ? { before: match[1], after: match[2] } : null;
+}
+
+// A heading as shown: without a single full stop at the end.
+export function displayHeading(text: string): string {
+  const split = splitTrailingPeriod(text);
+  return split ? split.before + split.after : text;
+}
+
+// A document's name as shown in lists and as the saved file's name: its first
+// single-line field (for a recipe, its title), without a closing full stop. "" if blank.
 export function documentTitle(specs: FieldSpec[], values: ReviewValues): string {
-  return fieldText(values, specs.find((spec) => spec.kind === "text")?.key ?? "");
+  return displayHeading(fieldText(values, specs.find((spec) => spec.kind === "text")?.key ?? "")).trim();
 }
 
 // For layouts: a single field's text, trimmed ("" if empty or not a text field).
@@ -340,7 +356,7 @@ export function moveGroups(
         ? asSections(document.values[spec.key]).map((section, index) => ({
             documentId: document.id,
             sectionId: section.id,
-            label: section.label.text.trim() || `${spec.sectionLabel} ${index + 1}`,
+            label: displayHeading(section.label.text).trim() || `${spec.sectionLabel} ${index + 1}`,
           }))
         : [],
     ),
