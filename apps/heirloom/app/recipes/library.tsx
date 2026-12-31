@@ -20,6 +20,8 @@
 //    server reads the copy it kept. Reading with no page open at all comes with Queues.
 // 8. Warn before the tab is closed while photos are still on their way. Not while pages
 //    are only being read: nothing in this tab would be lost.
+// 9. Continued documents: a document that looks like the rest of another carries a gentle
+//    question, and a joined one says how many pages it spans (continuation.tsx).
 // The server checks the owner on every request; nothing here is trusted by it.
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -27,6 +29,7 @@ import { useEffect, useRef, useState } from "react";
 import type { PageStatus } from "../../lib/library";
 import { hashFile, makeCopies } from "../../lib/photo-copies";
 import { useLeaveWarning } from "../use-auto-save";
+import { Continuation } from "./continuation";
 import { DeleteRecipe } from "./delete-recipe";
 import { LocalDate } from "./local-date";
 import { RemovePage } from "./remove-page";
@@ -35,8 +38,26 @@ export type LibraryPage = {
   pageId: string;
   savedAt: string; // ISO date
   status: PageStatus;
-  recipes: { id: string; name: string; noun: string }[];
+  recipes: LibraryDocument[];
 };
+
+// One saved document on a page's card. All of it is the visitor's own.
+export type LibraryDocument = {
+  id: string;
+  name: string; // as shown: its title, or "Untitled <noun>"
+  noun: string; // what its template calls one, e.g. "recipe"
+  // It is a part of a joined document: that document's name (its first part's), how many
+  // parts it has, and whether this is the first. Null if it is not joined.
+  joined: { title: string; parts: number; first: boolean } | null;
+  // It looks like the rest of another document: the ones it could follow, best guess
+  // first. `clear`: there is exactly one, and the plain two-button question is shown.
+  // Null if there is nothing to ask.
+  question: { clear: boolean; candidates: FollowCandidate[] } | null;
+};
+
+// A document this one could follow. `documentName` is the name of the whole document it
+// belongs to (its own name unless it is already a later part of a joined one).
+export type FollowCandidate = { id: string; pageId: string; name: string; documentName: string };
 
 type Duplicate = { pageId: string; recipeId: string | null };
 
@@ -409,14 +430,18 @@ export function Library({ pages, templateId }: { pages: LibraryPage[]; templateI
                       <ol>
                         {page.recipes.map((recipe) => (
                           <li key={recipe.id}>
-                            <Link href={`/recipes/${recipe.id}`}>{recipe.name}</Link>
+                            <Link id={`document-${recipe.id}`} href={`/recipes/${recipe.id}`}>
+                              {recipe.name}
+                            </Link>
                             <DeleteRecipe
                               recipeId={recipe.id}
                               name={recipe.name}
                               noun={recipe.noun}
                               lastOnPage={page.recipes.length === 1}
+                              joined={recipe.joined !== null}
                               focusAfter={HEADING_ID}
                             />
+                            <Continuation document={recipe} focusAfter={`document-${recipe.id}`} />
                           </li>
                         ))}
                       </ol>

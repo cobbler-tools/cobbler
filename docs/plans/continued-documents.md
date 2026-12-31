@@ -59,7 +59,40 @@ Progress
     same title is a ranking reason, not enough to be clear.
   - A line over 200 characters is never searched for a marker.
 - Change 2 is committed (1db384a); Roger read test pages with the new prompt.
-- Change 3 is written and waits for Roger's review and commit: sql/006_document_parts.sql
+- Change 4 is written and waits for Roger's review and commit: the question, the chooser,
+  the joined line and Undo on My recipes.
+  - Files: app/recipes/continuation.tsx (new), app/recipes/page.tsx (builds the parts on
+    the server and hands the browser each document's question or joined line),
+    app/recipes/library.tsx, app/recipes/delete-recipe.tsx (one more sentence when the
+    part is joined), app/globals.css, lib/library.ts (listSavedPages also returns the
+    page's pick and place in it, each document's source entry, and its saved text only
+    when that entry holds no recorded continuity), lib/continuity.ts (section 5:
+    continuityOf, questionsFor) and 11 more checks in lib/continuity.test.mjs.
+  - pnpm typecheck, pnpm test (146 checks) and pnpm build pass. Not run: the interface in
+    a browser, signed in. That is Roger's check under Verification.
+  - No model call, no new route, no schema change. The question is worked out on the
+    server each time the list is shown, from what is stored.
+  - A joined document's parts are never asked about; a first part that itself looks like
+    the rest of something is separated first (the join route refuses it otherwise).
+  - Wording beyond the plan: with more than two parts the button is "Take this page out"
+    (it takes one part out and the others stay joined); a later part's line is "Part of
+    '<title>', which spans N pages."; after a step the row says "Kept separate.",
+    "Separated. Each page is on its own again." or "Taken out. The other pages are still
+    joined."
+  - Buttons: "Join them" is tonal and "Keep separate" text, like the other actions on a
+    card (no filled button on the cards).
+  - After a step, focus goes to the document's own link on that row.
+  - Reviewed once: blocker, fixed. What a row said after a step ("Joined…", Undo, or
+    nothing at all) stayed when the same document was changed from another row, so a row
+    could say the opposite of what was true. The row now keeps that only while the list
+    still shows what the step led to. The fix passes typecheck and build; it was not
+    reviewed again (one pass) and not tried in a browser.
+  - Also fixed from that review: the saved text is sent whenever the entry lacks either
+    flag as a boolean; step 11 of the check script carries the list query as it is now.
+- The psql checks for change 3 are in the repo: apps/heirloom/sql/checks/006_document_parts.sql
+  (how to run it is in its header; local database only). Step 11 was edited for change 4
+  and the script has not been run since.
+- Change 3 is committed (eae5c08): sql/006_document_parts.sql
   (approved with two added checks: places count from 1; only the first part points at
   itself), joinDocuments, separateDocument, markStandalone and takeOutOfDocument in
   lib/library.ts, the three routes under app/api/library/documents/[id]/, the link in the
@@ -151,7 +184,18 @@ Later (minor points left by the third review of change 1; not fixed, by Roger's 
 13. (Change 3) An auto-save after a same-page merge can deadlock with a delete or separate
     on another page of the same joined document. Postgres stops one of the two; the rows
     stay consistent and the visitor is asked to try again. No retry is made for them.
-14. (Change 3) saidStandalone has no caller until change 4.
+14. (Done in change 4: saidStandalone is called by continuityOf.)
+15. (Change 4) If a step goes through but the list cannot be read again (offline just
+    then), that row's controls stay put away until the page is reloaded.
+16. (Change 4) Pages offered in the chooser, and "The other part:", are named by their own
+    title: several untitled ones read the same to a screen reader (the pictures are
+    decorative), and a later part of a joined document is not named by its document.
+17. (Change 4) A later part of a joined document is compared by its own title, often
+    empty, so "same title" never counts for it as a page to follow.
+18. (Change 4) "These appear to be two parts of one <noun>" is also the wording when the
+    other document already spans two or more pages.
+19. (Change 4) Sizes with no token in globals.css: 3rem by 4rem (small picture), 7rem
+    (a page in the chooser), 1px borders.
 - The boolean schema type was added in change 2, where it is first used.
 - sql/006_document_parts.sql was written in change 3.
 

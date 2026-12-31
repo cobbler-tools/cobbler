@@ -582,6 +582,61 @@ h1:focus-visible,
 .add-photos-notice { margin: var(--space-1) 0 0; }
 .page-card .picker-error { font-size: var(--md-sys-typescale-body-small-size); }
 
+/* Continued documents: the question on a document's row, the pages it could follow, and
+   the line a joined document carries. */
+.continuation-said,
+.continuation-joined,
+.continuation-question p { margin: 0; }
+.continuation-said,
+.continuation-joined,
+.continuation-question {
+  color: var(--md-sys-color-on-surface-variant);
+  font: var(--md-sys-typescale-body-medium-weight) var(--md-sys-typescale-body-medium-size) / var(--md-sys-typescale-body-medium-line-height) var(--md-sys-typescale-body-medium-font);
+  letter-spacing: var(--md-sys-typescale-body-medium-tracking);
+}
+.continuation-joined { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-1); }
+.continuation-question {
+  margin: var(--space-1) 0;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--md-sys-shape-corner-small);
+  background: var(--md-sys-color-surface-container);
+  color: var(--md-sys-color-on-surface);
+}
+.continuation-other { display: flex; align-items: center; gap: var(--space-1); padding-top: var(--space-1); }
+.continuation-thumb {
+  flex: 0 0 auto;
+  width: 3rem;
+  height: 4rem;
+  object-fit: cover;
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: var(--md-sys-shape-corner-extra-small);
+}
+.chooser { display: flex; flex-wrap: wrap; gap: var(--space-1); list-style: none; margin: var(--space-1) 0; padding: 0; }
+.chooser li { margin: 0; }
+.chooser-option {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(var(--space-1) / 2);
+  width: 7rem;
+  padding: var(--space-1);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: var(--md-sys-shape-corner-small);
+  background: var(--md-sys-color-surface);
+  color: var(--md-sys-color-on-surface);
+  font: var(--md-sys-typescale-label-large-weight) var(--md-sys-typescale-label-large-size) / var(--md-sys-typescale-label-large-line-height) var(--md-sys-typescale-label-large-font);
+  letter-spacing: var(--md-sys-typescale-label-large-tracking);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.chooser-option:hover:not([aria-disabled="true"]) { background: color-mix(in srgb, currentColor calc(var(--md-sys-state-hover-state-layer-opacity) * 100%), var(--md-sys-color-surface)); }
+.chooser-option:active:not([aria-disabled="true"]) { background: color-mix(in srgb, currentColor calc(var(--md-sys-state-pressed-state-layer-opacity) * 100%), var(--md-sys-color-surface)); }
+.chooser-option:focus-visible {
+  outline: var(--md-sys-state-focus-indicator-thickness) solid var(--md-sys-color-secondary);
+  outline-offset: var(--md-sys-state-focus-indicator-outer-offset);
+}
+.chooser-option[data-busy] { cursor: progress; }
+
 /* "You've already saved this page": the notice and its two choices. */
 /* "Save to my Heirloom" and its quiet status line. */
 .save-panel { margin: var(--space-2) 0; }

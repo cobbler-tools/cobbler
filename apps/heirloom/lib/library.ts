@@ -515,9 +515,26 @@ export type SavedPageCard = {
   pageId: string;
   savedAt: Date;
   status: PageStatus;
+  batchId: string; // the pick it was uploaded in
+  positionInBatch: number; // and its place in that pick
+  recipes: SavedPageDocument[];
+};
+
+export type SavedPageDocument = {
+  id: string;
+  title: string;
+  template: string;
   // `partOf` is the id of the first part of the joined document this one belongs to (its
   // own id if it is the first), `partOrder` its place in it from 1. Both null if not joined.
-  recipes: { id: string; title: string; template: string; partOf: string | null; partOrder: number | null }[];
+  partOf: string | null;
+  partOrder: number | null;
+  // Its entry in `source` for this page, as stored: what the read found about its
+  // continuity, and whether the visitor said to keep it separate (lib/continuity.ts).
+  sourceEntry: unknown;
+  // Its saved text, as stored, only when the entry holds no continuity (a page read before
+  // that was kept, or changed by a same-page merge): the text then decides. Otherwise null,
+  // so the list does not carry every document's text.
+  fields: unknown;
 };
 
 // Every page this owner has saved, newest first, each with its recipes in their order on
@@ -533,12 +550,18 @@ export async function listSavedPages(ownerId: number): Promise<SavedPageCard[] |
         page_id: string; saved_at: Date; status: string;
         id: string | null; title: string | null; template: string | null;
         part_of: string | null; part_order: number | null;
+        batch_id: string; position_in_batch: number; entry: unknown; fields: unknown;
       }[]
     >`
       select pages.id as page_id, pages.created_at as saved_at,
+             pages.batch_id, pages.position_in_batch,
              case when pages.status = 'reading' and pages.status_at < now() - ${READING_TIMEOUT}::interval
                   then 'waiting' else pages.status end as status,
-             recipes.id, recipes.title, recipes.template, recipes.part_of, recipes.part_order
+             recipes.id, recipes.title, recipes.template, recipes.part_of, recipes.part_order,
+             recipes.source->0 as entry,
+             case when jsonb_typeof(recipes.source->0->'starts_midway') = 'boolean'
+                   and jsonb_typeof(recipes.source->0->'ends_cut_off') = 'boolean'
+                  then null else recipes.fields end as fields
       from pages left join recipes on recipes.owner = pages.owner
         and recipes.source->0->>'page_id' = pages.id::text
       where pages.owner = ${ownerId}
@@ -548,13 +571,17 @@ export async function listSavedPages(ownerId: number): Promise<SavedPageCard[] |
     for (const row of rows) {
       let card = cards.at(-1);
       if (card?.pageId !== row.page_id) {
-        card = { pageId: row.page_id, savedAt: row.saved_at, status: asPageStatus(row.status), recipes: [] };
+        card = {
+          pageId: row.page_id, savedAt: row.saved_at, status: asPageStatus(row.status),
+          batchId: row.batch_id, positionInBatch: row.position_in_batch, recipes: [],
+        };
         cards.push(card);
       }
       if (row.id !== null) {
         card.recipes.push({
           id: row.id, title: row.title ?? "", template: row.template ?? "",
           partOf: row.part_of, partOrder: row.part_order,
+          sourceEntry: row.entry ?? null, fields: row.fields ?? null,
         });
       }
     }

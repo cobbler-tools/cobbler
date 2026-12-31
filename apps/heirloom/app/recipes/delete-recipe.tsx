@@ -2,7 +2,8 @@
 
 // "Delete" on one row of "My recipes".
 // 1. Ask first, naming the recipe and saying when the original image will go too
-//    (when it is the last one saved from its page).
+//    (when it is the last one saved from its page), and that the pages it is joined with,
+//    if any, are kept.
 // 2. DELETE /api/library/recipes/<id>. The server checks the owner.
 // 3. On success, move focus to the page heading (this button is about to disappear) and
 //    re-read the list on the server. A 404 means it is already gone: treated the same.
@@ -16,10 +17,11 @@ type DeleteRecipeProps = {
   name: string; // as shown in the list
   noun: string; // what the template calls one, e.g. "recipe"
   lastOnPage: boolean; // deleting it also deletes the page and its original image
+  joined: boolean; // it is one part of a document joined over several pages
   focusAfter: string; // id of the element that takes focus once it is deleted
 };
 
-export function DeleteRecipe({ recipeId, name, noun, lastOnPage, focusAfter }: DeleteRecipeProps) {
+export function DeleteRecipe({ recipeId, name, noun, lastOnPage, joined, focusAfter }: DeleteRecipeProps) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -29,7 +31,9 @@ export function DeleteRecipe({ recipeId, name, noun, lastOnPage, focusAfter }: D
     const consequence = lastOnPage
       ? ` It is the last ${noun} saved from its page, so the original image will be deleted too.`
       : " The original image stays, with the page's other saved items.";
-    if (!window.confirm(`Delete "${name}"?${consequence} This can't be undone.`)) return;
+    // Only this part goes: the server takes it out of the joined document first.
+    const others = joined ? " The pages it is joined with are kept." : "";
+    if (!window.confirm(`Delete "${name}"?${consequence}${others} This can't be undone.`)) return;
 
     setBusy(true);
     setError(null);

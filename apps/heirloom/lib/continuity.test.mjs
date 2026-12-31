@@ -300,5 +300,43 @@ check("standalone: not said", c.saidStandalone({ page_id: "p", position: 1 }), f
 check("standalone: only true counts", c.saidStandalone({ standalone: "yes" }), false);
 check("standalone: not an entry", c.saidStandalone(null), false);
 
+// The questions for a whole library (change 4)
+{
+  const part = (id, more = {}) => ({
+    id, template: "recipe", pageId: `page-${id}`, title: "", firstOnPage: true, lastOnPage: true,
+    batchId: "pick", positionInBatch: 1, savedAt: 1000, document: id, hasEarlierPart: false, hasNextPart: false,
+    continuity: c.NO_CONTINUITY, ...more,
+  });
+  const cutOff = { ...c.NO_CONTINUITY, endsCutOff: true, endMarker: "T.S.V.P." };
+  const midway = { ...c.NO_CONTINUITY, startsMidway: true, startMarker: "(suite)" };
+  const front = part("front", { title: "Tarte au sucre", positionInBatch: 1, continuity: cutOff });
+  const back = part("back", { positionInBatch: 2, continuity: midway });
+  const other = part("other", { title: "Biscuits", positionInBatch: 3 });
+
+  const asked = c.questionsFor([front, back, other]);
+  check("questions: only the part that carries on is asked about", [...asked.keys()], ["back"]);
+  check("questions: the page before, cut off, is the clear match", asked.get("back")?.clear?.part.id, "front");
+
+  check("questions: kept separate is not asked again",
+    c.questionsFor([front, part("back", { positionInBatch: 2, continuity: { ...midway, standalone: true } })]).size, 0);
+  check("questions: nothing it could follow, nothing asked", c.questionsFor([back, other]).size, 0);
+  check("questions: already joined after another part, not asked",
+    c.questionsFor([front, part("back", { positionInBatch: 2, continuity: midway, hasEarlierPart: true, document: "front" })]).size, 0);
+
+  const far = part("far", { title: "Tarte au sucre", batchId: "older", continuity: cutOff });
+  const several = c.questionsFor([front, far, part("back", { batchId: "third", continuity: midway })]).get("back");
+  check("questions: two it could follow, no clear match", several?.clear ?? null, null);
+  check("questions: both are offered", several?.candidates.map((candidate) => candidate.part.id).sort(), ["far", "front"]);
+
+  // What is known about a part: the entry if the read recorded it, else the saved text.
+  const fromText = () => ({ ...c.NO_CONTINUITY, startsMidway: true, startMarker: "(SUITE)" });
+  check("known: the entry wins when continuity was recorded",
+    c.continuityOf({ page_id: "p", position: 1, starts_midway: false, ends_cut_off: false }, fromText), c.NO_CONTINUITY);
+  check("known: an older page is read from its text",
+    c.continuityOf({ page_id: "p", position: 1 }, fromText), fromText());
+  check("known: keep separate on an older page",
+    c.continuityOf({ page_id: "p", position: 1, standalone: true }, fromText), { ...fromText(), standalone: true });
+}
+
 console.log(`${passed} passed, ${failed} failed`);
 process.exit(failed === 0 ? 0 : 1);

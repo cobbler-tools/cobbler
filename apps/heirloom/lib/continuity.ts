@@ -10,6 +10,7 @@
 //    likely follows. The visitor always decides; nothing is ever joined or preselected here.
 // 4. Reading and storing: what the model reported about a page becomes a Continuity, and a
 //    Continuity becomes the keys kept in the part's `source` entry, and back.
+// 5. The questions: for a whole library, which parts to ask about and what to offer.
 // Titles are never changed: a title is shown and saved exactly as written. A title without
 // its marker exists only for comparing two parts.
 import { asLines, asSections, documentTitle, fieldText, type SavedFields } from "./review";
@@ -512,4 +513,30 @@ export function fromSourceEntry(entry: unknown): Continuity | null {
 // other keys: there, continuityFromText supplies the rest and this supplies `standalone`.
 export function saidStandalone(entry: unknown): boolean {
   return asRecord(entry)?.standalone === true;
+}
+
+// ── 5. The questions ─────────────────────────────────────────────────────────
+
+// What a part's `source` entry and, where that holds no continuity, its saved text say
+// about it. `text` is called only when it is needed (a page read before continuity was
+// kept, or changed by a same-page merge): it returns continuityFromText for the part.
+// "Keep separate" is read from the entry either way.
+export function continuityOf(entry: unknown, text: () => Continuity): Continuity {
+  return fromSourceEntry(entry) ?? { ...text(), standalone: saidStandalone(entry) };
+}
+
+export type Question = { candidates: Candidate[]; clear: Candidate | null };
+
+// For every part of a library (one owner's), the question to ask about it, by part id.
+// A part has a question only if it looks like the rest of something and there is at least
+// one part it could follow. Nothing here joins or preselects: `clear` only says which
+// wording to use (see rankCandidates).
+export function questionsFor(parts: Part[]): Map<string, Question> {
+  const questions = new Map<string, Question>();
+  for (const part of parts) {
+    if (!looksLikeTheRest(part, parts)) continue;
+    const ranked = rankCandidates(part, parts);
+    if (ranked.candidates.length > 0) questions.set(part.id, ranked);
+  }
+  return questions;
 }
