@@ -320,6 +320,17 @@ main:has(.keepsake) { max-width: 84rem; }
 .page-card ol { margin: 0; padding-left: 1.25rem; }
 .page-card li { margin-bottom: calc(var(--space-1) / 2); overflow-wrap: anywhere; }
 
+/* "You've already saved this page": the notice and its two choices. */
+.duplicate-notice {
+  margin: var(--space-2) 0;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--color-muted);
+  border-radius: var(--radius);
+  font-family: var(--font-ui);
+}
+.duplicate-notice p { margin: 0 0 var(--space-1); }
+.duplicate-notice:focus-visible { outline: 3px solid var(--color-ink); outline-offset: 2px; }
+
 /* "Save to my Heirloom" and its quiet status line. */
 .save-panel { margin: var(--space-2) 0; }
 .save-panel .picker-hint { margin: var(--space-1) 0 0; }

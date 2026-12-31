@@ -7,12 +7,14 @@
 // 4. Check the image's size and real type (by its first bytes), as the transcribe route does.
 // 5. Rebuild every recipe against the template's fields, keeping only known fields in known
 //    shapes, and cap its size. The title is worked out here, not taken from the browser.
+// 5b. Duplicate check: if the visitor has already saved exactly this image, say so instead
+//    of saving. `copy=1` skips the check ("Save as a new copy").
 // 6. Save (lib/library.ts): limits, image and rows. Saving makes no model call and never
 //    uses a free page.
 // 7. Return the new page's id and version and the recipes' ids, in the order sent.
 import { createHash } from "node:crypto";
 import { KEEPSAKE_STYLES } from "../../../../lib/keepsake-styles";
-import { readSentRecipes, savePage } from "../../../../lib/library";
+import { duplicateAnswer, findSavedCopy, readSentRecipes, savePage } from "../../../../lib/library";
 import { MAX_PAGE_RECIPES_BYTES, MAX_RECIPES_PER_PAGE } from "../../../../lib/limits";
 import { MAX_PAGE_BYTES, MAX_PAGE_LABEL, PAGE_TYPES_LABEL, sniffPageType } from "../../../../lib/pages";
 import { fail } from "../../../../lib/respond";
@@ -76,12 +78,19 @@ export async function POST(request: Request) {
     return fail(400, "Nothing to save was sent.");
   }
 
+  // The hash is always worked out here, from the uploaded bytes.
+  const hash = createHash("sha256").update(bytes).digest("hex");
+  if (form.get("copy") !== "1") {
+    const copy = await findSavedCopy(session.emailId, hash);
+    if (copy) return duplicateAnswer(copy);
+  }
+
   const result = await savePage({
     ownerId: session.emailId,
     bytes,
     type,
     filename: page.name ? page.name.slice(0, MAX_FILENAME_LENGTH) : null,
-    hash: createHash("sha256").update(bytes).digest("hex"),
+    hash,
     template: template.id,
     layout,
     recipes: read.recipes, // a new page's recipes get new ids: any id sent is ignored

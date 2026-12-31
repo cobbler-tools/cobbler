@@ -63,6 +63,7 @@ export type SaveControls = {
   status: string; // the quiet status line, e.g. "Not saved yet."
   error: string | null;
   onSave: () => void;
+  notice?: React.ReactNode; // something to decide before saving, e.g. "already saved": shown above the button
   onRetry?: () => void; // set when an auto-save failed and can be tried again
   onReload?: () => void; // set when the page was changed somewhere else: saving has stopped
 };
@@ -289,6 +290,7 @@ export function KeepsakeScreen({
 
         {save && (
           <div className="save-panel">
+            {save.notice}
             {!save.saved && (
               <button
                 type="button"

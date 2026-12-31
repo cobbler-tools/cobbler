@@ -377,3 +377,46 @@ export async function loadRecipePage(ownerId: number, recipeId: string): Promise
     return undefined;
   }
 }
+
+// Duplicate pages: the newest page this owner has already saved from exactly this image
+// (the same sha-256, computed on the server from the uploaded bytes), with the recipe to
+// open it by. Null if there is none. Owner-checked: one account never learns what another
+// has saved. Only identical files match; a different photo of the same page does not.
+// If the database cannot be reached the answer is also null: the check is a courtesy, and
+// the steps after it (the free-page cap, the save) fail safely by themselves.
+export type SavedCopy = { recipeId: string; savedAt: Date };
+
+export async function findSavedCopy(ownerId: number, hash: string): Promise<SavedCopy | null> {
+  const sql = getDb();
+  if (!sql) return null;
+  try {
+    const [row] = await sql<{ recipe_id: string; saved_at: Date }[]>`
+      select first_recipe.id as recipe_id, pages.created_at as saved_at
+      from pages
+      join lateral (
+        select recipes.id from recipes
+        where recipes.owner = pages.owner and recipes.source->0->>'page_id' = pages.id::text
+        order by (recipes.source->0->>'position')::int, recipes.id
+        limit 1
+      ) as first_recipe on true
+      where pages.owner = ${ownerId} and pages.image_hash = ${hash}
+      order by pages.created_at desc
+      limit 1
+    `;
+    return row ? { recipeId: row.recipe_id, savedAt: row.saved_at } : null;
+  } catch {
+    console.error("library: could not check for a saved copy");
+    return null;
+  }
+}
+
+// The answer both routes give when the page is already saved (status 409).
+export function duplicateAnswer(copy: SavedCopy): Response {
+  return Response.json(
+    {
+      error: "You've already saved this page.",
+      duplicate: { recipeId: copy.recipeId, savedAt: copy.savedAt.toISOString() },
+    },
+    { status: 409 },
+  );
+}

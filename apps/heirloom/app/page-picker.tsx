@@ -13,21 +13,24 @@
 //     version and each document's id in the library. A quiet status line says where things stand.
 // 5c. From then on every change is saved by itself (see use-auto-save.ts). If the page was
 //     changed in another tab or on another device, saving stops and the visitor is told to reload.
+// 5d. Duplicate pages: both routes answer 409 when the visitor has already saved exactly this
+//     image. The notice offers "Open the saved one", or to go ahead anyway.
 // 6b. While a transcription runs or the keepsake holds anything unsaved, warn before the tab is
 //     refreshed or closed.
 // 6c. The edited documents (a page may hold several) and the chosen layout live here, so nothing
 //     is lost when the layout changes. Each document records the page it came from.
 // 6. "Remove" cancels any request, clears everything and returns focus to the input.
 // 7. Announce errors (role="alert") and progress (aria-live).
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { readError } from "../lib/read-error";
 import { DEFAULT_KEEPSAKE_STYLE, type KeepsakeStyleId } from "../lib/keepsake-styles";
 import { isPlan, type Plan } from "../lib/limits";
 import { toReviewDocuments, toSavedFields, type ReviewDocument } from "../lib/review";
 import { getTemplate } from "../lib/templates";
 import { EmailGate } from "./email-gate";
 import { KeepsakeScreen } from "./keepsake-screen";
+import { LocalDate } from "./recipes/local-date";
 import { readRecipeIds, savedPageControls, useAutoSave, useLeaveWarning, type SavedPage } from "./use-auto-save";
 import {
   ACCEPTED_PAGE_EXTENSIONS,
@@ -72,6 +75,67 @@ function readUsage(data: unknown): Usage | null {
   return freePagesLeft === null && isPlan(plan) ? { plan, left: null } : null;
 }
 
+// The server's word that this exact image is already in the visitor's library.
+type Duplicate = { recipeId: string; savedAt: string };
+
+function readDuplicate(data: unknown): Duplicate | null {
+  if (typeof data !== "object" || data === null || !("duplicate" in data)) return null;
+  const duplicate = data.duplicate;
+  if (typeof duplicate !== "object" || duplicate === null) return null;
+  const { recipeId, savedAt } = duplicate as Record<string, unknown>;
+  if (typeof recipeId !== "string" || !/^[0-9a-f-]{36}$/.test(recipeId)) return null;
+  if (typeof savedAt !== "string" || Number.isNaN(Date.parse(savedAt))) return null;
+  return { recipeId, savedAt };
+}
+
+// A failed response's JSON body, or null. Read once: the duplicate notice and the error
+// text both come from it.
+async function readBody(response: Response): Promise<unknown> {
+  try {
+    return await response.json();
+  } catch {
+    return null;
+  }
+}
+
+function errorText(data: unknown, fallback: string): string {
+  return typeof data === "object" && data !== null && "error" in data && typeof data.error === "string"
+    ? data.error
+    : fallback;
+}
+
+// "You've already saved this page": takes focus when it appears, so it is read out and the
+// two choices are next in the tab order.
+function DuplicateNotice({
+  duplicate,
+  actionLabel,
+  onAction,
+  onOpen,
+}: {
+  duplicate: Duplicate;
+  actionLabel: string; // going ahead anyway, e.g. "Transcribe again anyway"
+  onAction: () => void;
+  onOpen: (event: React.MouseEvent) => void; // may cancel the navigation
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => ref.current?.focus(), []);
+  return (
+    <div ref={ref} className="duplicate-notice screen-only" role="group" aria-label="Already saved" tabIndex={-1}>
+      <p>
+        You&apos;ve already saved this page on <LocalDate iso={duplicate.savedAt} />.
+      </p>
+      <div className="picker-actions">
+        <Link href={`/recipes/${duplicate.recipeId}`} onClick={onOpen}>
+          Open the saved one
+        </Link>
+        <button type="button" className="link-button" onClick={onAction}>
+          {actionLabel}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 type PagePickerProps = {
   templateId: string; // looked up in the template registry for its fields and layout
   signedInAs: string | null; // the visitor's verified email, if they are signed in
@@ -103,6 +167,8 @@ export function PagePicker({ templateId, signedInAs }: PagePickerProps) {
   const [saved, setSaved] = useState<SavedPage | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  // Set when the server says this image is already saved, and at which step it said so.
+  const [duplicate, setDuplicate] = useState<(Duplicate & { at: "transcribe" | "save" }) | null>(null);
   // Once the page is saved, later changes are sent by themselves.
   const autoSave = useAutoSave(saved, review, styleId, setSaved);
   // Something on the keepsake is not in the library: it was never saved, or has changed since.
@@ -157,6 +223,7 @@ export function PagePicker({ templateId, signedInAs }: PagePickerProps) {
     setSaved(null);
     setSaving(false);
     setSaveError(null);
+    setDuplicate(null);
   }
 
   // Unsaved edits live only in this tab, so ask before throwing them away.
@@ -207,8 +274,10 @@ export function PagePicker({ templateId, signedInAs }: PagePickerProps) {
     inputRef.current?.focus();
   }
 
-  async function handleTranscribe() {
+  // `again`: the visitor chose "Transcribe again anyway", so the server skips its duplicate check.
+  async function handleTranscribe(again: boolean) {
     if (!file || transcribing) return; // ignore repeat presses while a request runs
+    setDuplicate(null);
 
     const controller = new AbortController();
     requestRef.current = controller;
@@ -220,11 +289,18 @@ export function PagePicker({ templateId, signedInAs }: PagePickerProps) {
       const body = new FormData();
       body.append("page", file);
       body.append("template", templateId);
+      if (again) body.append("again", "1");
       const response = await fetch("/api/transcribe", { method: "POST", body, signal: controller.signal });
 
       if (!response.ok) {
-        setError(await readError(response, "The page couldn't be transcribed. Please try again."));
+        const failure = await readBody(response);
+        const already = response.status === 409 ? readDuplicate(failure) : null;
         setStatus("");
+        if (already) {
+          setDuplicate({ ...already, at: "transcribe" }); // nothing was transcribed and no free page used
+          return;
+        }
+        setError(errorText(failure, "The page couldn't be transcribed. Please try again."));
         if (response.status === 401) router.refresh(); // the sign-in has ended: bring the gate back
         return;
       }
@@ -259,8 +335,10 @@ export function PagePicker({ templateId, signedInAs }: PagePickerProps) {
     }
   }
 
-  async function handleSave() {
+  // `copy`: the visitor chose "Save as a new copy", so the server skips its duplicate check.
+  async function handleSave(copy: boolean) {
     if (!file || !review || saved || saving) return; // ignore repeat presses while a save runs
+    setDuplicate(null);
 
     // Exactly what is sent, so later edits made while the request runs still count as unsaved.
     const sentDocuments = review;
@@ -281,10 +359,17 @@ export function PagePicker({ templateId, signedInAs }: PagePickerProps) {
           sentDocuments.map((document) => ({ language: document.language, fields: toSavedFields(document) })),
         ),
       );
+      if (copy) body.append("copy", "1");
       const response = await fetch("/api/library/pages", { method: "POST", body, signal: controller.signal });
 
       if (!response.ok) {
-        setSaveError(await readError(response, "The page couldn't be saved. Please try again."));
+        const failure = await readBody(response);
+        const already = response.status === 409 ? readDuplicate(failure) : null;
+        if (already) {
+          setDuplicate({ ...already, at: "save" }); // nothing was saved
+          return;
+        }
+        setSaveError(errorText(failure, "The page couldn't be saved. Please try again."));
         if (response.status === 401) router.refresh(); // the sign-in has ended: bring the gate back
         return;
       }
@@ -388,7 +473,7 @@ export function PagePicker({ templateId, signedInAs }: PagePickerProps) {
           </figcaption>
           <div className="picker-actions">
             {signedInAs && (
-              <button type="button" className="cta" onClick={handleTranscribe} aria-disabled={transcribing}>
+              <button type="button" className="cta" onClick={() => handleTranscribe(false)} aria-disabled={transcribing}>
                 {transcribing ? "Transcribing…" : "Transcribe"}
               </button>
             )}
@@ -397,6 +482,15 @@ export function PagePicker({ templateId, signedInAs }: PagePickerProps) {
             </button>
           </div>
         </figure>
+      )}
+
+      {file && !review && duplicate?.at === "transcribe" && (
+        <DuplicateNotice
+          duplicate={duplicate}
+          actionLabel="Transcribe again anyway"
+          onAction={() => handleTranscribe(true)}
+          onOpen={() => {}}
+        />
       )}
 
       {/* Free transcription needs a verified email. The chosen page stays selected while signing in. */}
@@ -421,13 +515,24 @@ export function PagePicker({ templateId, signedInAs }: PagePickerProps) {
           save={
             signedInAs
               ? saved
-                ? { saved: true, busy: false, onSave: handleSave, ...savedPageControls(autoSave, openSavedPage) }
+                ? { saved: true, busy: false, onSave: () => {}, ...savedPageControls(autoSave, openSavedPage) }
                 : {
                     saved: false,
                     busy: saving,
                     status: saving ? "Saving…" : "Not saved yet.",
                     error: saveError,
-                    onSave: handleSave,
+                    onSave: () => handleSave(false),
+                    notice: duplicate?.at === "save" && (
+                      <DuplicateNotice
+                        duplicate={duplicate}
+                        actionLabel="Save as a new copy"
+                        onAction={() => handleSave(true)}
+                        // Opening the saved one leaves this transcription behind: ask first if it was edited.
+                        onOpen={(event) => {
+                          if (!okToDiscard()) event.preventDefault();
+                        }}
+                      />
+                    ),
                   }
               : undefined
           }

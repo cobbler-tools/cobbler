@@ -3,6 +3,9 @@
 // 1. Refuse early if the server has no model key or the visitor is not signed in.
 // 2. Read the form: the page image and the template id.
 // 3. Check the image's size and real type (by its first bytes, not the browser's claim).
+// 3b. Duplicate check: if the visitor has already saved exactly this image (same sha-256,
+//    computed here from the uploaded bytes), say so instead of transcribing: no model call,
+//    no free page used. `again=1` skips the check ("Transcribe again anyway").
 // 4. Usage cap: reserve one of the email's pages for today, or refuse. The email's plan
 //    (free, comped, dev) sets its limit; it comes from the database, never from the request.
 // 5. Send image + template prompt to the vision model, asking for schema-shaped JSON.
@@ -11,6 +14,7 @@
 // 6. Use the answer only if the model finished normally and every document passes the shape check.
 // 7. Return the documents (always a list), or give the reserved page back if anything failed.
 //    The image is never stored: it lives in memory for this request only.
+import { createHash } from "node:crypto";
 import Anthropic from "@anthropic-ai/sdk";
 import { betaJSONSchemaOutputFormat } from "@anthropic-ai/sdk/helpers/beta/json-schema";
 import { MAX_PAGE_BYTES, MAX_PAGE_LABEL, PAGE_TYPES_LABEL, sniffPageType } from "../../../lib/pages";
@@ -18,6 +22,7 @@ import { getTemplate } from "../../../lib/templates";
 import type { AutoParseableBetaOutputFormat } from "@anthropic-ai/sdk/lib/beta-parser";
 import type { ObjectSchema } from "../../../lib/templates/types";
 import { refundPage, reservePage, visitorId } from "../../../lib/free-pages";
+import { duplicateAnswer, findSavedCopy } from "../../../lib/library";
 import { fail } from "../../../lib/respond";
 import { getSession } from "../../../lib/session";
 
@@ -98,6 +103,12 @@ export async function POST(request: Request) {
   const bytes = Buffer.from(await page.arrayBuffer());
   const mediaType = sniffPageType(bytes);
   if (!mediaType) return fail(415, `That file isn't a supported image. Use ${PAGE_TYPES_LABEL}.`);
+
+  // Already saved by this visitor? Answer before anything is reserved or sent to the model.
+  if (form.get("again") !== "1") {
+    const copy = await findSavedCopy(session.emailId, createHash("sha256").update(bytes).digest("hex"));
+    if (copy) return duplicateAnswer(copy);
+  }
 
   // ───────────────────────────────────────────────────────────────────────
   // FREE-USE CAP. Everything past this point costs money, so a page is
