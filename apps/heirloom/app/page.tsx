@@ -29,8 +29,8 @@ export default async function Home() {
       <ol className="steps screen-only">
         <li>Upload a photo or scan of the handwritten page.</li>
         <li>The cobbler reads the handwriting.</li>
-        <li>You check it beside the original and fix anything it got wrong.</li>
-        <li>Pick a layout and print it or save it as a PDF.</li>
+        <li>Look it over beside the original and make any adjustments you&apos;d like.</li>
+        <li>Save it to your Heirloom, or pick a layout and print it as a keepsake.</li>
       </ol>
 
       {/* Only one template exists so far; choosing between them comes later. */}
