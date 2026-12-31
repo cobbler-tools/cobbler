@@ -10,39 +10,16 @@
   --keepsake-accent: #8a4b2a;
   --keepsake-on-accent: #ffffff; /* text on an accent-coloured button */
   --keepsake-muted: #6a6a6a;
-  --keepsake-error: #a32020;
   --keepsake-flag: #fbe8b0;
+  --keepsake-radius: 0.5rem;
 }
 
 /* Native controls and scrollbars follow the theme. */
 .light { color-scheme: light; }
 .dark { color-scheme: dark; }
 
-/* Temporary: the old colour names, pointed at the Material tokens, for the parts of the
-   shell that are not restyled yet. Removed once nothing outside the keepsake uses them. */
-:root {
-  --color-ink: var(--md-sys-color-on-surface);
-  --color-paper: var(--md-sys-color-surface);
-  --color-accent: var(--md-sys-color-primary);
-  --color-on-accent: var(--md-sys-color-on-primary);
-  --color-muted: var(--md-sys-color-on-surface-variant);
-  --color-error: var(--md-sys-color-error);
-  --color-flag: var(--md-sys-color-tertiary-container);
-}
-
-/* The page stays paper in every theme, so the preview matches what prints. Controls
-   that sit on the page (zoom, hints, links) read the app names, so those names mean
-   the paper colours in here. */
-.keepsake {
-  color-scheme: light;
-  --color-ink: var(--keepsake-ink);
-  --color-paper: var(--keepsake-paper);
-  --color-accent: var(--keepsake-accent);
-  --color-on-accent: var(--keepsake-on-accent);
-  --color-muted: var(--keepsake-muted);
-  --color-error: var(--keepsake-error);
-  --color-flag: var(--keepsake-flag);
-}
+/* The page stays paper in every theme, so the preview matches what prints. */
+.keepsake { color-scheme: light; }
 
 :root {
   --font-body: Georgia, "Times New Roman", serif;
@@ -53,7 +30,6 @@
   --space-1: 0.5rem;
   --space-2: 1rem;
   --space-3: 2rem;
-  --radius: 0.5rem;
 }
 
 /* Material 3 tokens for the app shell (not the keepsake page). Sizes are the M3
@@ -407,6 +383,8 @@ h3:not(.keepsake *) {
   border: 1px dashed var(--md-sys-color-outline);
   border-radius: var(--md-sys-shape-corner-medium);
 }
+/* The same box on the keepsake page (when the original can't be shown): paper colours. */
+.keepsake .preview-fallback { border-color: var(--keepsake-muted); border-radius: var(--keepsake-radius); }
 .preview figcaption { margin-top: var(--space-1); color: var(--md-sys-color-on-surface-variant); overflow-wrap: anywhere; }
 
 .picker-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); margin-top: var(--space-2); }
@@ -440,14 +418,14 @@ h3:not(.keepsake *) {
 /* Room for the sidebar and the page, only while a keepsake is open */
 main:has(.keepsake) { max-width: 84rem; }
 
-/* Zoomable page */
+/* Zoomable page: the original, on the keepsake page, so in paper colours */
 .zoom-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); margin-bottom: var(--space-1); }
-.zoom-controls output { color: var(--color-muted); }
+.zoom-controls output { color: var(--keepsake-muted); }
 .zoom-region {
   max-height: 75vh;
   overflow: auto;
-  border: 1px solid var(--color-muted);
-  border-radius: var(--radius);
+  border: 1px solid var(--keepsake-muted);
+  border-radius: var(--keepsake-radius);
 }
 .zoom-region {
   cursor: grab;
@@ -455,19 +433,19 @@ main:has(.keepsake) { max-width: 84rem; }
 }
 .zoom-region-dragging { cursor: grabbing; user-select: none; }
 .zoom-region img { display: block; max-width: none; height: auto; user-select: none; }
-.zoom-region:focus-visible { outline: 3px solid var(--color-ink); outline-offset: 2px; }
+.zoom-region:focus-visible { outline: 3px solid var(--keepsake-ink); outline-offset: 2px; }
 
 /* Small buttons: zoom controls */
 .zoom-controls button {
   padding: calc(var(--space-1) / 2) var(--space-1);
-  border: 1px solid var(--color-accent);
-  border-radius: var(--radius);
+  border: 1px solid var(--keepsake-accent);
+  border-radius: var(--keepsake-radius);
   background: transparent;
-  color: var(--color-accent);
+  color: var(--keepsake-accent);
   font: 600 0.9rem var(--font-ui);
   cursor: pointer;
 }
-.zoom-controls button:focus-visible { outline: 3px solid var(--color-ink); outline-offset: 2px; }
+.zoom-controls button:focus-visible { outline: 3px solid var(--keepsake-ink); outline-offset: 2px; }
 .zoom-controls button[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; }
 
 .visually-hidden {
@@ -633,7 +611,7 @@ h1:focus-visible,
   background: var(--keepsake-paper); /* a sheet of paper, whatever the app's theme */
   color: var(--keepsake-ink);
   border: 1px solid var(--keepsake-muted);
-  border-radius: var(--radius);
+  border-radius: var(--keepsake-radius);
   font-family: var(--font-keepsake-serif);
   font-size: 1.125rem;
   line-height: 1.45;
@@ -667,7 +645,7 @@ h1:focus-visible,
 .document-divider-button {
   padding: 0 calc(var(--space-1) / 2);
   border: 0;
-  border-radius: calc(var(--radius) / 2);
+  border-radius: calc(var(--keepsake-radius) / 2);
   background: none;
   color: var(--keepsake-muted);
   font: inherit;
@@ -772,7 +750,7 @@ h1:focus-visible,
   background: transparent;
   color: transparent; /* the display layer shows the text */
   caret-color: var(--keepsake-ink);
-  border-radius: calc(var(--radius) / 2);
+  border-radius: calc(var(--keepsake-radius) / 2);
   outline-offset: 3px;
   cursor: text;
 }
@@ -792,7 +770,7 @@ h1:focus-visible,
 .edit-flag {
   justify-self: start;
   padding: 0 var(--space-1);
-  border-radius: var(--radius);
+  border-radius: var(--keepsake-radius);
   background: var(--keepsake-flag);
   font: 600 0.75rem var(--font-ui);
 }
@@ -839,7 +817,7 @@ h1:focus-visible,
   height: 1.6rem;
   padding: 0;
   border: 1px solid var(--keepsake-muted);
-  border-radius: calc(var(--radius) / 2);
+  border-radius: calc(var(--keepsake-radius) / 2);
   background: var(--keepsake-paper);
   color: transparent;
   font: 0.9rem var(--font-ui);
@@ -856,7 +834,7 @@ h1:focus-visible,
   height: 1.6rem;
   padding: 0;
   border: 1px solid var(--keepsake-muted);
-  border-radius: calc(var(--radius) / 2);
+  border-radius: calc(var(--keepsake-radius) / 2);
   background: var(--keepsake-paper);
   color: var(--keepsake-accent);
   font: 600 0.8rem var(--font-ui);
@@ -875,7 +853,7 @@ h1:focus-visible,
   margin-top: calc(var(--space-1) / 2);
   padding: 0 calc(var(--space-1) / 2);
   border: 0;
-  border-radius: calc(var(--radius) / 2);
+  border-radius: calc(var(--keepsake-radius) / 2);
   background: none;
   color: var(--keepsake-muted);
   font: 0.75rem var(--font-ui);
