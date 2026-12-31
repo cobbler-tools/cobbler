@@ -13,8 +13,13 @@
 //    with where it stands (waiting, reading, needs a look) or, once read, its recipes.
 // 5. The list follows along: this tab re-reads it after each step, and while any page is
 //    being read somewhere else (another tab or device) it looks again every few seconds.
-// 6. If the day's reading runs out, the rest of the pick is still uploaded and waits.
-// 7. Warn before the tab is closed while photos are still on their way.
+// 6. If the day's reading runs out, the rest of the pick is still uploaded and waits, and a
+//    gentle line says so. The server is not asked to read again during that run.
+// 7. Later: once each time this page is opened, pages still waiting are read one after
+//    another, oldest first, stopping at the first "not yet". Nothing is sent for that: the
+//    server reads the copy it kept. Reading with no page open at all comes with Queues.
+// 8. Warn before the tab is closed while photos are still on their way. Not while pages
+//    are only being read: nothing in this tab would be lost.
 // The server checks the owner on every request; nothing here is trusted by it.
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -99,6 +104,7 @@ export function Library({ pages, templateId }: { pages: LibraryPage[]; templateI
   const picks = useRef(0);
   const batches = useRef(new Map<number, string>()); // pick → the server's batch id
   const readingPaused = useRef(false); // the day's reading ran out during this run
+  const pickedUp = useRef(false); // waiting pages have had their one try for this visit
 
   function update(next: Item[]) {
     itemsRef.current = next;
@@ -133,7 +139,19 @@ export function Library({ pages, templateId }: { pages: LibraryPage[]; templateI
     return () => document.removeEventListener("visibilitychange", catchUp);
   }, [router]);
 
-  useLeaveWarning(working);
+  // Pages still waiting from an earlier visit get one try now, oldest first (the list is
+  // newest first). Once per visit: if the answer is "not yet", it is left for the next one.
+  useEffect(() => {
+    if (pickedUp.current) return;
+    pickedUp.current = true;
+    const waiting = pages.filter((page) => page.status === "waiting").map((page) => page.pageId).reverse();
+    if (waiting.length === 0 || running.current) return;
+    jobs.current.push(...waiting.map((pageId): Job => ({ kind: "read", pageId })));
+    void run();
+    // Only when the page is first shown: `pickedUp` makes any later call do nothing.
+  }, []);
+
+  useLeaveWarning(items.some((item) => item.state === "queued" || item.state === "preparing" || item.state === "uploading"));
 
   // Stop the rest of the photos (the Heirloom is full, or the sign-in has ended).
   function stopPhotos(message: string) {
@@ -148,7 +166,12 @@ export function Library({ pages, templateId }: { pages: LibraryPage[]; templateI
     try {
       const response = await fetch(`/api/library/pages/${pageId}/read`, { method: "POST" });
       const body = await readJson(response);
-      if (body.status === "waiting") readingPaused.current = true; // the rest of this run only uploads
+      if (body.status === "waiting") {
+        // Not yet (the day's reading is used up, or the model is busy). The page is kept;
+        // the rest of this run only uploads, and the server's own gentle line says why.
+        readingPaused.current = true;
+        if (typeof body.error === "string") setNotice(body.error);
+      }
       if (response.status === 401) stopPhotos("Please sign in again to keep adding photos.");
     } catch {
       // Offline, or the tab is closing. The page is kept; it stays as the server last saw it.
@@ -250,7 +273,7 @@ export function Library({ pages, templateId }: { pages: LibraryPage[]; templateI
     try {
       for (let job = jobs.current.shift(); job; job = jobs.current.shift()) {
         if (job.kind === "photo") await addPhoto(job);
-        else await readPage(job.pageId);
+        else if (!readingPaused.current) await readPage(job.pageId);
       }
     } finally {
       running.current = false;
