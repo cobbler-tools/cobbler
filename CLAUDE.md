@@ -7,7 +7,7 @@ Public repo. Built mostly by agents under the guardrails in this repo; Roger rev
 
 | Path | What | Port |
 | --- | --- | --- |
-| apps/heirloom | Heirloom: family recipes and other handwritten pages → printable keepsake pages (Next.js App Router) | 3010 |
+| apps/heirloom | Heirloom: family recipes and other handwritten pages → a kept, shareable library and printable keepsake pages (Next.js App Router) | 3010 |
 
 ## Commands
 
@@ -16,13 +16,19 @@ Public repo. Built mostly by agents under the guardrails in this repo; Roger rev
 - Type-check everything: `pnpm typecheck`
 - Build everything: `pnpm build`
 
+## Heirloom direction
+
+- Library first: collect on the phone, curate on desktop, make a keepsake only when wanted.
+- Users may be grieving. The first win is seeing the page kept and read, with no decisions before it.
+- Interface words stay gentle: no "error", "failed" or "illegible" in what users read.
+
 ## Heirloom architecture: one core, many templates
 
-- The core pipeline is the same for every document: upload → transcribe → review → layout → export.
+- The core pipeline is the same for every document: upload → keep → read → library → curate → keepsake.
 - Each document type is a template in `apps/heirloom/lib/templates/` (fields, model prompt, layout). Recipe is the first.
-- Build core features generically. Never hard-code recipe-specific logic into the core; put it in the template.
+- Build core features generically. New code says "document", not "recipe"; template-specific words come from the template.
 - Adding a document type = a new template file + one line in `templates/index.ts`.
-- Transcription is faithful: keep the writer's words and spelling, mark unreadable parts as [illegible].
+- Transcription is faithful: keep the writer's words, spelling and order; mark unreadable parts as [illegible] in the data.
 
 ## Security (never break these)
 
@@ -33,18 +39,20 @@ Public repo. Built mostly by agents under the guardrails in this repo; Roger rev
 
 ## How to work
 
-1. Plan first: list the steps as numbered comments before writing code.
-2. Keep changes small: one feature or fix per change.
-3. Use semantic HTML and native elements first; every control works by keyboard.
-4. Style with the CSS variables in `globals.css`; don't hard-code colours or spacing.
-5. After editing, run `pnpm typecheck` and report the result.
-6. Never commit, push, or rewrite git history. Roger reviews and commits.
+1. Before starting a new plan, run git status. If there are uncommitted changes, stop and tell me to commit them first.
+2. Plan first: list the steps as numbered comments before writing code.
+3. Keep changes small: one feature or fix per change.
+4. Use semantic HTML and native elements first; every control works by keyboard.
+5. Style with the CSS variables in `globals.css`; don't hard-code colours or spacing.
+6. After editing, run `pnpm typecheck` and report the result.
+7. After writing a plan, and after every change before reporting, run the reviewer subagent. Fix its blockers first. Start every report with the reviewer's verdict (clean / minor / blocker) and its remaining points. A report without a verdict is not done.
+8. Never commit, push, or rewrite git history. Roger reviews and commits.
 
 ## When to stop and ask
 
 - A new dependency
 - Anything touching keys, auth, billing or free-tier caps
 - Moving code into `packages/`
+- Schema changes: show the SQL before writing the file
 - Requirements are unclear
 - Choosing or changing an AI model, provider or tier (cost and data retention are my call)
-- Before starting a new plan, run git status. If there are uncommitted changes, stop and tell me to commit them first.
