@@ -28,6 +28,27 @@ export const PLANS_WITH_NETWORK_BACKSTOP: readonly Plan[] = ["free"];
 // This is the hard ceiling on cost. Past it, transcription pauses until the next day.
 export const FREE_PAGES_GLOBAL_PER_DAY = 100;
 
+// The library: saved pages (sql/004_library.sql). Saving makes no model call, so it never
+// uses up free pages; these limits bound storage instead.
+
+// Which plans may save. All of them during the private test; narrow it here later.
+export const PLANS_THAT_CAN_SAVE: readonly Plan[] = ["free", "comped", "dev"];
+
+// How many pages one account can keep saved, by plan.
+// null means no per-account limit; the global ceiling below still applies to everyone.
+export const SAVED_PAGES_BY_PLAN: Record<Plan, number | null> = {
+  free: 25,
+  comped: 500,
+  dev: null,
+};
+
+// How many pages can be saved in total, across every account. Past it, saving pauses.
+export const SAVED_PAGES_GLOBAL = 5000;
+
+// The largest `fields` JSON accepted for one saved recipe. A long handwritten recipe is a
+// few kilobytes; this is far above that and well below anything that would strain a row.
+export const MAX_RECIPE_FIELDS_BYTES = 256 * 1024;
+
 // Sign-in codes.
 export const CODE_TTL_MINUTES = 10;
 export const CODE_MAX_ATTEMPTS = 5;
