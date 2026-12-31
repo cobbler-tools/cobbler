@@ -1,5 +1,8 @@
 // The library: saved pages and their recipes, server-side only. Never import this from
-// client code. Tables: sql/004_library.sql. Limits: lib/limits.ts.
+// client code. Tables: sql/004_library.sql and sql/005_page_status.sql. Limits: lib/limits.ts.
+// Library first (005): a page is kept as soon as it is uploaded (`keepPage`, status "waiting"),
+// then read (`claimPageForReading`, "reading"), and its recipes are saved here on the server
+// (`saveReadRecipes`, "ready"). A page that could not be read is "needs_look".
 // Every statement names the owner (the signed-in email's id, from the session, never from
 // the request), so one account can never read or change another's rows.
 import type postgres from "postgres";
@@ -13,10 +16,18 @@ import {
   SAVED_PAGES_GLOBAL,
   type Plan,
 } from "./limits";
-import { deleteOriginal, originalKey, putOriginal } from "./originals";
+import { DEFAULT_KEEPSAKE_STYLE } from "./keepsake-styles";
+import { deleteOriginal, modelCopyKey, originalKey, putOriginal, thumbnailKey } from "./originals";
 import type { PageType } from "./pages";
-import { documentTitle, fromSavedFields, savedLanguage, type SavedFields } from "./review";
-import type { FieldSpec } from "./templates/types";
+import {
+  documentTitle,
+  fromSavedFields,
+  savedLanguage,
+  toReviewDocuments,
+  toSavedFields,
+  type SavedFields,
+} from "./review";
+import type { FieldSpec, Template } from "./templates/types";
 
 const MAX_TITLE_LENGTH = 300;
 
@@ -126,6 +137,264 @@ export async function savePage(page: NewPage): Promise<SaveResult> {
     console.error("library: saving a page failed");
     return { ok: false, reason: "unavailable" };
   }
+}
+
+// ── Library first: keep, then read ───────────────────────────────────────────
+
+export const PAGE_STATUSES = ["waiting", "reading", "ready", "needs_look"] as const;
+export type PageStatus = (typeof PAGE_STATUSES)[number];
+
+// Anything unexpected in the column counts as ready: the page is shown as it always was.
+function asPageStatus(value: string): PageStatus {
+  return (PAGE_STATUSES as readonly string[]).includes(value) ? (value as PageStatus) : "ready";
+}
+
+// A model call is cut off after a minute (the read route's maxDuration). A page still
+// "reading" after this long was interrupted (a closed tab, a restart): it may be claimed again.
+const READING_TIMEOUT = "3 minutes";
+
+// A page's files in private storage. The thumbnail and the model copy are missing on older pages.
+type PageFiles = { image_key: string; thumb_key: string | null; model_key: string | null; batch_id: string };
+
+function fileKeys(page: Pick<PageFiles, "image_key" | "thumb_key" | "model_key">): string[] {
+  return [page.image_key, page.thumb_key, page.model_key].filter((key): key is string => key !== null);
+}
+
+// Remove files whose rows are gone (or were never written). A file that cannot be removed
+// is orphaned, not exposed: no row points to it. Its key is logged for a later clean-up.
+async function removeFiles(keys: string[]): Promise<void> {
+  for (const key of keys) {
+    if (!(await deleteOriginal(key))) console.error(`library: orphaned image ${key}`);
+  }
+}
+
+// One photo to keep: the three JPEG copies the browser made of it (see lib/pages.ts).
+// The caller has checked each copy's size and that its bytes are a JPEG.
+export type PageToKeep = {
+  ownerId: number;
+  print: Uint8Array;
+  thumbnail: Uint8Array;
+  modelCopy: Uint8Array;
+  filename: string | null;
+  hash: string; // sha-256 of the visitor's own file, hex, worked out in their browser
+  template: string; // what to read the page as
+  batchId: string | null; // the batch this pick already started, if any
+};
+
+export type KeepResult = { ok: true; pageId: string; batchId: string } | Refusal;
+
+// Keep one page: store its three copies and write its row, status "waiting". Nothing is read.
+// 1. Refuse early if the plan or a limit says no, before storing anything.
+// 2. Ask the database for the page's id, so the files' keys are known.
+// 3. Store the three copies in private storage.
+// 4. One transaction: re-check the limits (one at a time, as `savePage` does), use the batch
+//    named if it is this owner's or start a new one, and insert the page.
+// 5. If anything fails, remove the files again: no row means nothing could serve them.
+// Keeping makes no model call and never counts against free pages.
+export async function keepPage(page: PageToKeep): Promise<KeepResult> {
+  const sql = getDb();
+  if (!sql) return { ok: false, reason: "unavailable" };
+
+  let pageId: string;
+  try {
+    const refusal = await refusalFor(sql, page.ownerId);
+    if (refusal) return refusal;
+    [{ id: pageId }] = await sql<{ id: string }[]>`select gen_random_uuid() as id`;
+  } catch {
+    console.error("library: could not reach the database to keep a page");
+    return { ok: false, reason: "unavailable" };
+  }
+
+  const keys = {
+    image: originalKey(page.ownerId, pageId),
+    thumb: thumbnailKey(page.ownerId, pageId),
+    model: modelCopyKey(page.ownerId, pageId),
+  };
+  const stored =
+    (await putOriginal(keys.image, page.print, "image/jpeg")) &&
+    (await putOriginal(keys.thumb, page.thumbnail, "image/jpeg")) &&
+    (await putOriginal(keys.model, page.modelCopy, "image/jpeg"));
+  if (!stored) {
+    await removeFiles(Object.values(keys));
+    return { ok: false, reason: "unavailable" };
+  }
+
+  try {
+    return await sql.begin(async (tx): Promise<KeepResult> => {
+      await tx`select pg_advisory_xact_lock(hashtext('heirloom:saved-pages'))`;
+      const refusal = await refusalFor(tx, page.ownerId);
+      if (refusal) throw new Refused(refusal);
+
+      // The batch is one pick of photos. One that is not this owner's is ignored.
+      let [batch] = page.batchId
+        ? await tx<{ id: string }[]>`select id from batches where id = ${page.batchId} and owner = ${page.ownerId}`
+        : [];
+      if (!batch) {
+        [batch] = await tx<{ id: string }[]>`insert into batches (owner) values (${page.ownerId}) returning id`;
+      }
+      // Its place in the pick. Safe to read first: the lock above lets one page in at a time.
+      const [{ next }] = await tx<{ next: number }[]>`
+        select coalesce(max(position_in_batch), 0)::int + 1 as next from pages where batch_id = ${batch.id}
+      `;
+      await tx`
+        insert into pages (id, batch_id, owner, image_key, thumb_key, model_key, image_type, original_filename,
+                           position_in_batch, image_hash, template, status)
+        values (${pageId}, ${batch.id}, ${page.ownerId}, ${keys.image}, ${keys.thumb}, ${keys.model}, 'image/jpeg',
+                ${page.filename}, ${next}, ${page.hash}, ${page.template}, 'waiting')
+      `;
+      return { ok: true, pageId, batchId: batch.id };
+    });
+  } catch (error) {
+    await removeFiles(Object.values(keys));
+    if (error instanceof Refused) return error.refusal;
+    console.error("library: keeping a page failed");
+    return { ok: false, reason: "unavailable" };
+  }
+}
+
+export type Claim =
+  | { ok: true; template: string; modelKey: string }
+  // not-now: it is being read, is already ready, or has no model copy (an older page)
+  | { ok: false; reason: "not-found" | "not-now" | "unavailable" };
+
+// Claim a page for reading: one statement, so two tabs or devices can never both get it
+// (and both pay for a model call). A page can be claimed when it is waiting, when it needs
+// a look (trying again), or when an earlier read was cut off.
+export async function claimPageForReading(ownerId: number, pageId: string): Promise<Claim> {
+  const sql = getDb();
+  if (!sql) return { ok: false, reason: "unavailable" };
+  try {
+    const [claimed] = await sql<{ template: string | null; model_key: string }[]>`
+      update pages set status = 'reading', status_at = now()
+      where id = ${pageId} and owner = ${ownerId} and model_key is not null
+        and (status in ('waiting', 'needs_look')
+             or (status = 'reading' and status_at < now() - ${READING_TIMEOUT}::interval))
+      returning template, model_key
+    `;
+    if (claimed) return { ok: true, template: claimed.template ?? "", modelKey: claimed.model_key };
+    const [page] = await sql`select 1 from pages where id = ${pageId} and owner = ${ownerId}`;
+    return { ok: false, reason: page ? "not-now" : "not-found" };
+  } catch {
+    console.error("library: could not claim a page for reading");
+    return { ok: false, reason: "unavailable" };
+  }
+}
+
+// A read that did not finish: put the page back to waiting (it will be tried again) or
+// mark it as needing a look. Only a page still "reading" is changed.
+export async function endReading(ownerId: number, pageId: string, status: "waiting" | "needs_look"): Promise<void> {
+  try {
+    const sql = getDb();
+    if (!sql) return;
+    await sql`
+      update pages set status = ${status}, status_at = now()
+      where id = ${pageId} and owner = ${ownerId} and status = 'reading'
+    `;
+  } catch {
+    console.error("library: could not record how a read ended; the page stays reading until it times out");
+  }
+}
+
+// Save what the model read on a page, and mark the page ready.
+// `documents` have passed the template's shape check (lib/transcribe.ts). Each becomes one
+// recipe, built the same way the browser used to build it: the writer's words as "written",
+// then the defensive rebuild every stored recipe goes through, and a title worked out here.
+// Only a page still "reading" is changed, so a page deleted or claimed again meanwhile is
+// left alone. Returns the new recipes' ids in page order, or null if nothing was saved.
+export async function saveReadRecipes(
+  ownerId: number,
+  pageId: string,
+  template: Template<unknown>,
+  documents: unknown[],
+): Promise<string[] | null> {
+  const sql = getDb();
+  if (!sql || documents.length === 0 || documents.length > MAX_RECIPES_PER_PAGE) return null;
+
+  const recipes: NewRecipe[] = [];
+  for (const document of toReviewDocuments(template.fields, documents, pageId, template.words)) {
+    const fields = fromSavedFields(template.fields, toSavedFields(document));
+    if (new TextEncoder().encode(JSON.stringify(fields)).length > MAX_RECIPE_FIELDS_BYTES) return null;
+    recipes.push({
+      title: documentTitle(template.fields, fields.values).slice(0, MAX_TITLE_LENGTH),
+      language: savedLanguage(document.language),
+      fields,
+    });
+  }
+
+  try {
+    return await sql.begin(async (tx): Promise<string[]> => {
+      const [page] = await tx`
+        update pages set status = 'ready', status_at = now(), version = version + 1
+        where id = ${pageId} and owner = ${ownerId} and status = 'reading'
+        returning id
+      `;
+      if (!page) throw new Gone();
+
+      const recipeIds: string[] = [];
+      for (const [index, recipe] of recipes.entries()) {
+        const source = [{ page_id: pageId, position: index + 1 }];
+        const [row] = await tx<{ id: string }[]>`
+          insert into recipes (owner, template, title, fields, language, layout, source)
+          values (
+            ${ownerId}, ${template.id}, ${recipe.title},
+            ${tx.json(recipe.fields as unknown as postgres.JSONValue)},
+            ${recipe.language || null}, ${DEFAULT_KEEPSAKE_STYLE}, ${tx.json(source)}
+          )
+          returning id
+        `;
+        recipeIds.push(row.id);
+      }
+      return recipeIds;
+    });
+  } catch (error) {
+    if (!(error instanceof Gone)) console.error("library: saving a read page's recipes failed");
+    return null;
+  }
+}
+
+export type DeletePageResult = { ok: true } | { ok: false; reason: "not-found" | "has-recipes" | "unavailable" };
+
+// Thrown inside the transaction to undo it when the page turns out to have recipes.
+class HasRecipes extends Error {}
+
+// Delete a page that has no recipes (one that is waiting or needs a look), and its batch if
+// that is now empty. A page with recipes goes when its last recipe is deleted (`deleteRecipe`).
+// Database first, then storage: its three files are removed after the transaction commits.
+export async function deletePage(ownerId: number, pageId: string): Promise<DeletePageResult> {
+  const sql = getDb();
+  if (!sql) return { ok: false, reason: "unavailable" };
+
+  let keys: string[];
+  try {
+    keys = await sql.begin(async (tx): Promise<string[]> => {
+      // Locks the page, so a read that finishes now waits and then finds it gone.
+      const [found] = await tx`select 1 from pages where id = ${pageId} and owner = ${ownerId} for update`;
+      if (!found) throw new Gone();
+      const [recipe] = await tx`
+        select 1 from recipes where owner = ${ownerId} and source @> ${tx.json([{ page_id: pageId }])} limit 1
+      `;
+      if (recipe) throw new HasRecipes();
+      const [page] = await tx<PageFiles[]>`
+        delete from pages where id = ${pageId} and owner = ${ownerId}
+        returning image_key, thumb_key, model_key, batch_id
+      `;
+      if (!page) throw new Gone();
+      await tx`
+        delete from batches
+        where id = ${page.batch_id} and owner = ${ownerId}
+          and not exists (select 1 from pages where batch_id = ${page.batch_id})
+      `;
+      return fileKeys(page);
+    });
+  } catch (error) {
+    if (error instanceof Gone) return { ok: false, reason: "not-found" };
+    if (error instanceof HasRecipes) return { ok: false, reason: "has-recipes" };
+    console.error("library: deleting a page failed");
+    return { ok: false, reason: "unavailable" };
+  }
+
+  await removeFiles(keys);
+  return { ok: true };
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -279,22 +548,30 @@ export async function updatePageRecipes(update: {
 }
 
 // One card of "My recipes": a saved page and the recipes saved from it, in page order.
+// `recipes` is empty until the page has been read.
 export type SavedPageCard = {
   pageId: string;
   savedAt: Date;
+  status: PageStatus;
   recipes: { id: string; title: string; template: string }[];
 };
 
 // Every page this owner has saved, newest first, each with its recipes in their order on
-// the page. Null if the database could not be reached. A recipe belongs to the first page
-// in its `source` (today it has exactly one).
+// the page. A page that has not been read yet is listed too, with no recipes. A read that
+// was cut off (see READING_TIMEOUT) is listed as waiting. Null if the database could not be
+// reached. A recipe belongs to the first page in its `source` (today it has exactly one).
 export async function listSavedPages(ownerId: number): Promise<SavedPageCard[] | null> {
   const sql = getDb();
   if (!sql) return null;
   try {
-    const rows = await sql<{ page_id: string; saved_at: Date; id: string; title: string; template: string }[]>`
-      select pages.id as page_id, pages.created_at as saved_at, recipes.id, recipes.title, recipes.template
-      from pages join recipes on recipes.owner = pages.owner
+    const rows = await sql<
+      { page_id: string; saved_at: Date; status: string; id: string | null; title: string | null; template: string | null }[]
+    >`
+      select pages.id as page_id, pages.created_at as saved_at,
+             case when pages.status = 'reading' and pages.status_at < now() - ${READING_TIMEOUT}::interval
+                  then 'waiting' else pages.status end as status,
+             recipes.id, recipes.title, recipes.template
+      from pages left join recipes on recipes.owner = pages.owner
         and recipes.source->0->>'page_id' = pages.id::text
       where pages.owner = ${ownerId}
       order by pages.created_at desc, pages.id, (recipes.source->0->>'position')::int, recipes.id
@@ -303,10 +580,10 @@ export async function listSavedPages(ownerId: number): Promise<SavedPageCard[] |
     for (const row of rows) {
       let card = cards.at(-1);
       if (card?.pageId !== row.page_id) {
-        card = { pageId: row.page_id, savedAt: row.saved_at, recipes: [] };
+        card = { pageId: row.page_id, savedAt: row.saved_at, status: asPageStatus(row.status), recipes: [] };
         cards.push(card);
       }
-      card.recipes.push({ id: row.id, title: row.title, template: row.template });
+      if (row.id !== null) card.recipes.push({ id: row.id, title: row.title ?? "", template: row.template ?? "" });
     }
     return cards;
   } catch {
@@ -384,16 +661,17 @@ export async function loadRecipePage(ownerId: number, recipeId: string): Promise
 // has saved. Only identical files match; a different photo of the same page does not.
 // If the database cannot be reached the answer is also null: the check is a courtesy, and
 // the steps after it (the free-page cap, the save) fail safely by themselves.
-export type SavedCopy = { recipeId: string; savedAt: Date };
+// `recipeId` is null while the page has not been read yet.
+export type SavedCopy = { pageId: string; recipeId: string | null; savedAt: Date };
 
 export async function findSavedCopy(ownerId: number, hash: string): Promise<SavedCopy | null> {
   const sql = getDb();
   if (!sql) return null;
   try {
-    const [row] = await sql<{ recipe_id: string; saved_at: Date }[]>`
-      select first_recipe.id as recipe_id, pages.created_at as saved_at
+    const [row] = await sql<{ page_id: string; recipe_id: string | null; saved_at: Date }[]>`
+      select pages.id as page_id, first_recipe.id as recipe_id, pages.created_at as saved_at
       from pages
-      join lateral (
+      left join lateral (
         select recipes.id from recipes
         where recipes.owner = pages.owner and recipes.source->0->>'page_id' = pages.id::text
         order by (recipes.source->0->>'position')::int, recipes.id
@@ -403,7 +681,7 @@ export async function findSavedCopy(ownerId: number, hash: string): Promise<Save
       order by pages.created_at desc
       limit 1
     `;
-    return row ? { recipeId: row.recipe_id, savedAt: row.saved_at } : null;
+    return row ? { pageId: row.page_id, recipeId: row.recipe_id, savedAt: row.saved_at } : null;
   } catch {
     console.error("library: could not check for a saved copy");
     return null;
@@ -415,14 +693,14 @@ export function duplicateAnswer(copy: SavedCopy): Response {
   return Response.json(
     {
       error: "You've already saved this page.",
-      duplicate: { recipeId: copy.recipeId, savedAt: copy.savedAt.toISOString() },
+      duplicate: { pageId: copy.pageId, recipeId: copy.recipeId, savedAt: copy.savedAt.toISOString() },
     },
     { status: 409 },
   );
 }
 
 export type DeleteResult =
-  | { ok: true; pageDeleted: boolean } // pageDeleted: its page and original image went too
+  | { ok: true; pageDeleted: boolean } // pageDeleted: its page and the page's images went too
   | { ok: false; reason: "not-found" | "unavailable" };
 
 // Thrown inside the transaction to undo it when the recipe turns out to be gone.
@@ -437,7 +715,7 @@ class Gone extends Error {}
 // 4. A page that no other recipe of this owner comes from is deleted too, and its batch
 //    if that is now empty.
 // 5. Database first, then storage: only after the transaction has committed are those
-//    pages' images removed. If that fails the image is orphaned, not exposed: no row
+//    pages' images removed (print copy, thumbnail, model copy). If that fails the image is orphaned, not exposed: no row
 //    points to it, so nothing can serve it. Its key is logged for a later clean-up.
 export async function deleteRecipe(ownerId: number, recipeId: string): Promise<DeleteResult> {
   const sql = getDb();
@@ -473,11 +751,12 @@ export async function deleteRecipe(ownerId: number, recipeId: string): Promise<D
           limit 1
         `;
         if (other) continue;
-        const [page] = await tx<{ image_key: string; batch_id: string }[]>`
-          delete from pages where id = ${pageId} and owner = ${ownerId} returning image_key, batch_id
+        const [page] = await tx<PageFiles[]>`
+          delete from pages where id = ${pageId} and owner = ${ownerId}
+          returning image_key, thumb_key, model_key, batch_id
         `;
         if (!page) continue;
-        keys.push(page.image_key);
+        keys.push(...fileKeys(page));
         await tx`
           delete from batches
           where id = ${page.batch_id} and owner = ${ownerId}
@@ -492,8 +771,6 @@ export async function deleteRecipe(ownerId: number, recipeId: string): Promise<D
     return { ok: false, reason: "unavailable" };
   }
 
-  for (const key of imageKeys) {
-    if (!(await deleteOriginal(key))) console.error(`library: orphaned image ${key}`);
-  }
+  await removeFiles(imageKeys);
   return { ok: true, pageDeleted: imageKeys.length > 0 };
 }

@@ -1,5 +1,6 @@
 // The original image of a saved page, for its owner only. This route is the only way an
-// image leaves private storage.
+// image leaves private storage. `?size=thumb` sends the page's thumbnail instead (the
+// original, for a page saved before thumbnails were made).
 // 1. Not signed in, or an id that is not a uuid: 404.
 // 2. Look the page up by id AND owner. No row: 404, the same answer as for a page that
 //    does not exist, so ids cannot be probed.
@@ -30,10 +31,11 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   const sql = getDb();
   if (!sql) return fail(503, "The library is unavailable right now. Please try again later.");
 
-  let page: { image_key: string; image_type: string; image_hash: string } | undefined;
+  type Row = { image_key: string; image_type: string; image_hash: string; thumb_key: string | null };
+  let page: Row | undefined;
   try {
-    [page] = await sql<{ image_key: string; image_type: string; image_hash: string }[]>`
-      select image_key, image_type, image_hash
+    [page] = await sql<Row[]>`
+      select image_key, image_type, image_hash, thumb_key
       from pages
       where id = ${id} and owner = ${session.emailId}
     `;
@@ -43,14 +45,18 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   }
   if (!page) return notFound();
 
-  const type = (ACCEPTED_PAGE_TYPES as readonly string[]).includes(page.image_type)
-    ? (page.image_type as PageType)
-    : null;
+  // A thumbnail is always a JPEG (the browser made it; the keep route checked its bytes).
+  const thumbnail = new URL(request.url).searchParams.get("size") === "thumb" && page.thumb_key !== null;
+  const type = thumbnail
+    ? "image/jpeg"
+    : (ACCEPTED_PAGE_TYPES as readonly string[]).includes(page.image_type)
+      ? (page.image_type as PageType)
+      : null;
   if (!type) return notFound();
 
   // `private`: only this visitor's browser may keep it. `no-cache`: it asks again each
   // time, so the owner check above always runs; the ETag makes that a cheap 304.
-  const etag = `"${page.image_hash}"`;
+  const etag = thumbnail ? `"${page.image_hash}-thumb"` : `"${page.image_hash}"`;
   const headers = {
     "Cache-Control": "private, no-cache",
     ETag: etag,
@@ -60,7 +66,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     return new Response(null, { status: 304, headers });
   }
 
-  const bytes = await getOriginal(page.image_key);
+  const bytes = await getOriginal(thumbnail && page.thumb_key ? page.thumb_key : page.image_key);
   if (!bytes) return notFound();
 
   return new Response(bytes as Uint8Array<ArrayBuffer>, {
