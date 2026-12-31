@@ -17,6 +17,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { readError } from "../lib/read-error";
 import { DEFAULT_KEEPSAKE_STYLE, type KeepsakeStyleId } from "../lib/keepsake-styles";
+import { isPlan, type Plan } from "../lib/limits";
 import { toReviewDocuments, type ReviewDocument } from "../lib/review";
 import { getTemplate } from "../lib/templates";
 import { EmailGate } from "./email-gate";
@@ -43,9 +44,25 @@ function readableSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function freePagesText(left: number): string {
+// What the visitor has left today, as the server reported it after a transcription.
+// For display only: the server decides the plan and enforces its limit.
+type Usage = { plan: Plan; left: number | null }; // left: null = no per-person limit
+
+function usageText({ plan, left }: Usage): string {
+  const name = plan.charAt(0).toUpperCase() + plan.slice(1); // "Comped", "Dev"
+  if (left === null) return `${name}: unlimited.`;
+  if (plan !== "free") return `${name}: ${left} left today.`;
   if (left === 0) return "That was your last free page for today.";
   return `${left} free ${left === 1 ? "page" : "pages"} left today.`;
+}
+
+// Read the usage from the server's answer. An unrecognised plan is shown as free.
+function readUsage(data: unknown): Usage | null {
+  if (typeof data !== "object" || data === null) return null;
+  const { plan, freePagesLeft } = data as Record<string, unknown>;
+  const shown: Plan = isPlan(plan) ? plan : "free";
+  if (typeof freePagesLeft === "number") return { plan: shown, left: freePagesLeft };
+  return freePagesLeft === null && isPlan(plan) ? { plan, left: null } : null;
 }
 
 type PagePickerProps = {
@@ -72,7 +89,7 @@ export function PagePicker({ templateId, signedInAs }: PagePickerProps) {
   const [edited, setEdited] = useState(false);
   // The page layout last chosen.
   const [styleId, setStyleId] = useState<KeepsakeStyleId>(DEFAULT_KEEPSAKE_STYLE);
-  const [freeLeft, setFreeLeft] = useState<number | null>(null);
+  const [usage, setUsage] = useState<Usage | null>(null);
   const focusInputNext = useRef(false);
 
   // Nothing is saved yet, so warn before a refresh or tab close would lose
@@ -120,7 +137,7 @@ export function PagePicker({ templateId, signedInAs }: PagePickerProps) {
     setTranscribing(false);
     setReview(null);
     setEdited(false);
-    setFreeLeft(null);
+    setUsage(null);
   }
 
   // Edits live only in this tab, so ask before throwing them away.
@@ -190,10 +207,7 @@ export function PagePicker({ templateId, signedInAs }: PagePickerProps) {
         return;
       }
       const data: unknown = await response.json();
-      const left =
-        typeof data === "object" && data !== null && "freePagesLeft" in data && typeof data.freePagesLeft === "number"
-          ? data.freePagesLeft
-          : null;
+      const left = readUsage(data);
       const found =
         typeof data === "object" && data !== null && "documents" in data && Array.isArray(data.documents)
           ? (data.documents as unknown[])
@@ -207,10 +221,10 @@ export function PagePicker({ templateId, signedInAs }: PagePickerProps) {
       );
       setReview(documents);
       setEdited(false);
-      setFreeLeft(left);
+      setUsage(left);
       const foundText =
         documents.length > 1 ? ` ${documents.length} ${nouns.many} found on this page.` : "";
-      setStatus(`Transcription ready to check.${foundText}${left === null ? "" : ` ${freePagesText(left)}`}`);
+      setStatus(`Transcription ready to check.${foundText}${left === null ? "" : ` ${usageText(left)}`}`);
     } catch {
       if (controller.signal.aborted) return; // removed or replaced: nothing to report
       setError("The page couldn't be sent. Check your connection and try again.");
@@ -321,7 +335,7 @@ export function PagePicker({ templateId, signedInAs }: PagePickerProps) {
           imageName={file.name}
           styleId={styleId}
           onStyleChange={setStyleId}
-          note={freeLeft === null ? undefined : freePagesText(freeLeft)}
+          note={usage === null ? undefined : usageText(usage)}
           onChooseAnother={handleRemove}
         />
       )}

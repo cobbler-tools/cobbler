@@ -2,16 +2,26 @@
 // A page is reserved (counted) just before the model call and refunded if the
 // transcription fails, so only successful pages end up counted, and a burst of
 // simultaneous requests cannot slip past the limit.
-// Each page counts twice in `free_pages`: against the verified email
-// ("email:<id>") and against the network address ("ip:<hash>", the backstop).
+// Each page counts in `free_pages` against the verified email ("email:<id>") and,
+// on the free plan, also against the network address ("ip:<hash>", the backstop).
+// The email's plan decides its daily limit. It is read from the database inside the
+// reservation itself, so nothing the browser sends can change it.
 import { createHash } from "node:crypto";
 import { isIPv4, isIPv6 } from "node:net";
 import { getDb } from "./db";
-import { FREE_PAGES_GLOBAL_PER_DAY, FREE_PAGES_PER_IP_PER_DAY, FREE_PAGES_PER_VISITOR_PER_DAY } from "./limits";
+import {
+  FREE_PAGES_GLOBAL_PER_DAY,
+  FREE_PAGES_PER_IP_PER_DAY,
+  isPlan,
+  PAGES_PER_DAY_BY_PLAN,
+  PLANS_WITH_NETWORK_BACKSTOP,
+  type Plan,
+} from "./limits";
 
 export type Reservation =
-  | { ok: true; left: number }
-  | { ok: false; reason: "visitor" | "network" | "global" | "unavailable" };
+  | { ok: true; plan: Plan; left: number | null } // left: pages left today; null = no per-person limit
+  | { ok: false; reason: "visitor"; limit: number } // the plan's daily limit is used up
+  | { ok: false; reason: "network" | "global" | "unavailable" };
 
 // Thrown inside the transaction to undo the email's reservation when the network says no.
 class NetworkLimitReached extends Error {}
@@ -48,7 +58,7 @@ export function visitorId(request: Request): string {
   return createHash("sha256").update(key).digest("hex");
 }
 
-// Count one page for this email and this network today, if every limit allows it.
+// Count one page for this email (and, on the free plan, this network) today, if every limit allows it.
 export async function reservePage(emailId: number, ipHash: string): Promise<Reservation> {
   const sql = getDb();
   if (!sql) {
@@ -61,7 +71,13 @@ export async function reservePage(emailId: number, ipHash: string): Promise<Rese
   try {
     // One transaction: either both rows are counted or neither is.
     return await sql.begin(async (tx): Promise<Reservation> => {
-      // The email's page, if the day's global budget (email rows only) has room.
+      // The email's plan. Anything unexpected (no row, an unknown value) counts as free.
+      const [account] = await tx<{ plan: string }[]>`select plan from emails where id = ${emailId}`;
+      const plan: Plan = isPlan(account?.plan) ? account.plan : "free";
+      const limit = PAGES_PER_DAY_BY_PLAN[plan]; // null: no per-person limit
+
+      // The email's page, if the day's global budget (email rows only, every plan) has room
+      // and the plan's own limit is not used up.
       const byEmail = await tx<{ pages: number }[]>`
         with today as (select (now() at time zone 'utc')::date as day),
              total as (
@@ -71,7 +87,7 @@ export async function reservePage(emailId: number, ipHash: string): Promise<Rese
         insert into free_pages (day, visitor, pages)
         select today.day, ${emailKey}, 1 from today, total where total.used < ${FREE_PAGES_GLOBAL_PER_DAY}
         on conflict (day, visitor) do update set pages = free_pages.pages + 1
-          where free_pages.pages < ${FREE_PAGES_PER_VISITOR_PER_DAY}
+          where ${limit}::int is null or free_pages.pages < ${limit}::int
         returning pages
       `;
       if (byEmail.length === 0) {
@@ -80,7 +96,13 @@ export async function reservePage(emailId: number, ipHash: string): Promise<Rese
           select coalesce(sum(pages), 0)::int as used from free_pages
           where day = (now() at time zone 'utc')::date and visitor like 'email:%'
         `;
-        return { ok: false, reason: used >= FREE_PAGES_GLOBAL_PER_DAY ? "global" : "visitor" };
+        if (used >= FREE_PAGES_GLOBAL_PER_DAY || limit === null) return { ok: false, reason: "global" };
+        return { ok: false, reason: "visitor", limit };
+      }
+
+      // The network backstop is for the free plan only.
+      if (!PLANS_WITH_NETWORK_BACKSTOP.includes(plan)) {
+        return { ok: true, plan, left: limit === null ? null : Math.max(0, limit - byEmail[0].pages) };
       }
 
       const byNetwork = await tx`
@@ -92,7 +114,7 @@ export async function reservePage(emailId: number, ipHash: string): Promise<Rese
       `;
       if (byNetwork.length === 0) throw new NetworkLimitReached();
 
-      return { ok: true, left: Math.max(0, FREE_PAGES_PER_VISITOR_PER_DAY - byEmail[0].pages) };
+      return { ok: true, plan, left: limit === null ? null : Math.max(0, limit - byEmail[0].pages) };
     });
   } catch (error) {
     if (error instanceof NetworkLimitReached) return { ok: false, reason: "network" };
@@ -101,16 +123,19 @@ export async function reservePage(emailId: number, ipHash: string): Promise<Rese
   }
 }
 
-// Give back a reserved page after a failed transcription.
+// Give back a reserved page after a failed transcription. `plan` is the one the
+// reservation returned: the network's count is given back only if it was counted.
 // If this fails the page stays counted, which errs on the side of the cap.
-export async function refundPage(emailId: number, ipHash: string): Promise<void> {
+export async function refundPage(emailId: number, ipHash: string, plan: Plan): Promise<void> {
   try {
     const sql = getDb();
     if (!sql) return;
+    // Without the backstop there is no network row for this page; naming the email twice changes nothing.
+    const networkKey = PLANS_WITH_NETWORK_BACKSTOP.includes(plan) ? `ip:${ipHash}` : `email:${emailId}`;
     await sql`
       update free_pages set pages = pages - 1
       where day = (now() at time zone 'utc')::date
-        and visitor in (${`email:${emailId}`}, ${`ip:${ipHash}`})
+        and visitor in (${`email:${emailId}`}, ${networkKey})
         and pages > 0
     `;
   } catch {

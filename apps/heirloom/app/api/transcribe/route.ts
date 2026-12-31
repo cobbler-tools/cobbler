@@ -3,7 +3,8 @@
 // 1. Refuse early if the server has no model key or the visitor is not signed in.
 // 2. Read the form: the page image and the template id.
 // 3. Check the image's size and real type (by its first bytes, not the browser's claim).
-// 4. Free-use cap: reserve one of the email's free pages (and the network's), or refuse.
+// 4. Usage cap: reserve one of the email's pages for today, or refuse. The email's plan
+//    (free, comped, dev) sets its limit; it comes from the database, never from the request.
 // 5. Send image + template prompt to the vision model, asking for schema-shaped JSON.
 //    One call per page, also when the template allows several documents on a page:
 //    then the answer is a list of documents, in reading order.
@@ -17,7 +18,6 @@ import { getTemplate } from "../../../lib/templates";
 import type { AutoParseableBetaOutputFormat } from "@anthropic-ai/sdk/lib/beta-parser";
 import type { ObjectSchema } from "../../../lib/templates/types";
 import { refundPage, reservePage, visitorId } from "../../../lib/free-pages";
-import { FREE_PAGES_PER_VISITOR_PER_DAY } from "../../../lib/limits";
 import { fail } from "../../../lib/respond";
 import { getSession } from "../../../lib/session";
 
@@ -119,7 +119,7 @@ export async function POST(request: Request) {
   const reservation = await reservePage(session.emailId, ipHash);
   if (!reservation.ok) {
     if (reservation.reason === "visitor") {
-      return fail(429, `You've used today's ${FREE_PAGES_PER_VISITOR_PER_DAY} free pages. Come back tomorrow.`);
+      return fail(429, `You've used today's ${reservation.limit} pages. Come back tomorrow.`);
     }
     if (reservation.reason === "network") {
       return fail(429, "Too many pages from this network today. Please come back tomorrow.");
@@ -175,7 +175,13 @@ export async function POST(request: Request) {
     }
 
     succeeded = true;
-    return Response.json({ template: template.id, documents, freePagesLeft: reservation.left });
+    // `plan` is sent for display only. `freePagesLeft` is null when the plan has no per-person limit.
+    return Response.json({
+      template: template.id,
+      documents,
+      plan: reservation.plan,
+      freePagesLeft: reservation.left,
+    });
   } catch (error) {
     // Log status only: never the image, the transcription or the key.
     if (error instanceof Anthropic.RateLimitError) {
@@ -198,6 +204,6 @@ export async function POST(request: Request) {
     return fail(502, "The page couldn't be transcribed. Please try again.");
   } finally {
     // A failed transcription doesn't use up a free page.
-    if (!succeeded) await refundPage(session.emailId, ipHash);
+    if (!succeeded) await refundPage(session.emailId, ipHash, reservation.plan);
   }
 }
