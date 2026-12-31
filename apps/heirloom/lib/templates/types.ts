@@ -51,6 +51,8 @@ export type BlockSpec = {
   kind: string;                      // its name in the transcribed JSON, e.g. "ingredients"
   heading: string;                   // the heading a new block starts with, e.g. "Ingredients".
                                      // These are the template's words, not the writer's.
+  addLabel: string;                  // the button that adds one to a section, in plain words:
+                                     // e.g. "New ingredient list" (not the same as adding a line)
   itemLabel: string;                 // one line, e.g. "Ingredient"
   multiline?: boolean;               // lines are long (sentences)
   ordered?: boolean;                 // numbered lines

@@ -12,11 +12,12 @@
 // 4. An unlabeled section may come with a suggested label, shown as ghost text in the
 //    empty label (see editable-text.tsx). It is an offer on screen only: used, it
 //    becomes the label, recorded as added, not as the writer's.
-// 8. Tidying up: a section or block the visitor added and never put any text in is
-//    removed once focus leaves it altogether (not while moving between its own inputs),
-//    and the removal is announced. Which ones those are is remembered here, on screen
-//    only: nothing written on the page is ever removed this way, nor a block that was
-//    emptied by moving its lines out.
+// 8. Tidying up: once the visitor leaves a section (focus moves on, or a press lands
+//    elsewhere), what they added there and left empty is removed, and the removal is
+//    announced: empty lines they added, and blocks and sections they added and never
+//    put text in. Moving within the section removes nothing. Which blocks and sections
+//    those are is remembered here, on screen only. Nothing from the transcription is
+//    ever removed this way, nor a block that was emptied by moving its lines out.
 // 7. Labels and headings that are not the writer's can be blended in, like any added text.
 // 5. After every change, focus is put somewhere sensible and the change is announced.
 // 6. An empty label or heading, and a block with no lines, are faint on screen and not printed.
@@ -27,13 +28,11 @@ import { EditableLines } from "./editable-list";
 import { EditableText, MergedNote, useEditing } from "./editable-text";
 
 // Which section and block an element is in (null for neither, or outside this field).
-type Place = { sectionId: string | null; blockId: string | null };
+type Place = { sectionId: string | null };
+const NOWHERE: Place = { sectionId: null };
 function placeOf(target: EventTarget | null, within: HTMLElement | null): Place {
-  if (!(target instanceof Element) || !within?.contains(target)) return { sectionId: null, blockId: null };
-  return {
-    sectionId: target.closest<HTMLElement>("[data-section]")?.dataset.section ?? null,
-    blockId: target.closest<HTMLElement>("[data-block]")?.dataset.block ?? null,
-  };
+  if (!(target instanceof Element) || !within?.contains(target)) return NOWHERE;
+  return { sectionId: target.closest<HTMLElement>("[data-section]")?.dataset.section ?? null };
 }
 
 function hasText(block: ReviewBlock): boolean {
@@ -102,67 +101,97 @@ export function FieldSections({ field }: { field: string }) {
 
   // Sections and blocks added with the buttons here that have not held any text yet.
   const untouched = useRef(new Set<string>());
-  // Where focus was when it left for somewhere not yet known (e.g. a click on the page's
-  // background, or another window). Settled by the next focus or press anywhere.
-  const leaving = useRef<Place | null>(null);
+  // Where focus last was, and the press in progress (where focus was when it began, and
+  // where it landed).
+  const lastPlace = useRef<Place>(NOWHERE);
+  const press = useRef<{ from: Place; to: Place } | null>(null);
   // The newest version of the tidy-up below, for the listeners that outlive a render.
   const tidyRef = useRef<(from: Place, to: Place) => void>(() => {});
   useEffect(() => {
     tidyRef.current = tidy;
   });
 
+  // Noticing that the visitor has left a section:
+  // - by keyboard (or when the page moves focus itself): focus arrives somewhere else;
+  // - by mouse, pen or finger: a press lands somewhere else. Focus can't be relied on
+  //   here: pressing a blank part of the page moves it nowhere, and Safari doesn't
+  //   focus a button that is clicked. The tidy-up waits until just after the click, so
+  //   nothing shifts under the pointer while it is down.
+  // Switching to another window is neither, so it removes nothing.
   useEffect(() => {
-    const settle = (event: Event) => {
-      const from = leaving.current;
-      if (!from) return;
-      leaving.current = null;
-      tidyRef.current(from, placeOf(event.target, wrapRef.current));
+    const onFocusIn = (event: FocusEvent) => {
+      const from = lastPlace.current;
+      const to = placeOf(event.target, wrapRef.current);
+      lastPlace.current = to;
+      if (!press.current) tidyRef.current(from, to);
     };
-    document.addEventListener("focusin", settle);
-    document.addEventListener("pointerdown", settle);
+    const onPointerDown = (event: PointerEvent) => {
+      // Read now: the click may remove the element that was pressed.
+      press.current = { from: lastPlace.current, to: placeOf(event.target, wrapRef.current) };
+    };
+    const onPointerUp = () => {
+      const pressed = press.current;
+      if (!pressed) return;
+      window.setTimeout(() => {
+        if (press.current !== pressed) return; // another press has begun
+        press.current = null;
+        tidyRef.current(pressed.from, pressed.to);
+      }, 0);
+    };
+    const onPointerCancel = () => {
+      press.current = null; // e.g. the touch became a scroll: nobody left anything
+    };
+    document.addEventListener("focusin", onFocusIn);
+    document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("pointerup", onPointerUp);
+    document.addEventListener("pointercancel", onPointerCancel);
     return () => {
-      document.removeEventListener("focusin", settle);
-      document.removeEventListener("pointerdown", settle);
+      document.removeEventListener("focusin", onFocusIn);
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("pointerup", onPointerUp);
+      document.removeEventListener("pointercancel", onPointerCancel);
     };
   }, []);
 
-  // Focus went from one place to another: drop what it left behind if the visitor added
-  // it and never filled it in. One update, so removing a section and a block in it can't clash.
+  // The visitor left a section for somewhere else: drop what they added there and left
+  // empty. That is: empty lines they added, blocks they added that hold no text, and the
+  // section itself if they added it and it has no label and no text. Moving within the
+  // section removes nothing, and nothing from the transcription is ever removed.
+  // One update for all of it.
   function tidy(from: Place, to: Place) {
-    let next = sections;
-    const removed: string[] = [];
     const section = sections.find((candidate) => candidate.id === from.sectionId);
-    if (!section) return;
+    if (!section || to.sectionId === section.id) return;
 
-    const block = section.blocks.find((candidate) => candidate.id === from.blockId);
-    if (block && to.blockId !== block.id && untouched.current.has(block.id)) {
-      untouched.current.delete(block.id); // filled in, or about to go: either way no longer watched
-      if (!hasText(block)) {
-        next = next.map((other) =>
-          other.id === section.id ? { ...other, blocks: other.blocks.filter((kept) => kept.id !== block.id) } : other,
-        );
-        removed.push((block.heading.text.trim() || block.kind).toLowerCase());
+    const removedBlocks: string[] = [];
+    let removedLines = 0;
+    const blocks = section.blocks.flatMap((block) => {
+      const lines = block.lines.filter((line) => !(line.origin === "added" && line.text.trim() === ""));
+      const kept = lines.length === block.lines.length ? block : { ...block, lines };
+      // Filled in, or about to go: either way the block is no longer watched.
+      if (untouched.current.delete(block.id) && !hasText(kept)) {
+        removedBlocks.push((block.heading.text.trim() || block.kind).toLowerCase());
+        return [];
       }
-    }
-    if (to.sectionId !== section.id && untouched.current.has(section.id)) {
-      untouched.current.delete(section.id);
-      const remaining = next.find((other) => other.id === section.id);
-      if (remaining && remaining.label.text.trim() === "" && !remaining.blocks.some(hasText)) {
-        next = next.filter((other) => other.id !== section.id);
-        removed.length = 0; // the section going says it all
-        removed.push(spec?.kind === "sections" ? spec.sectionLabel.toLowerCase() : "section");
-      }
+      removedLines += block.lines.length - lines.length;
+      return [kept];
+    });
+
+    let next = sections;
+    let message = "";
+    if (untouched.current.delete(section.id) && section.label.text.trim() === "" && !blocks.some(hasText)) {
+      next = sections.filter((other) => other.id !== section.id);
+      message = `Empty ${spec?.kind === "sections" ? spec.sectionLabel.toLowerCase() : "section"} removed.`;
+    } else if (removedBlocks.length > 0 || removedLines > 0) {
+      next = sections.map((other) => (other.id === section.id ? { ...other, blocks } : other));
+      const parts = [
+        removedBlocks.length > 0 ? `Empty ${removedBlocks.join(" and ")} removed.` : "",
+        removedLines > 0 ? `${removedLines} empty ${removedLines === 1 ? "line" : "lines"} removed.` : "",
+      ];
+      message = parts.filter((part) => part !== "").join(" ");
     }
     if (next === sections) return;
     setField(field, next);
-    announce(`Empty ${removed.join(" and ")} removed.`);
-  }
-
-  function handleBlur(event: React.FocusEvent<HTMLDivElement>) {
-    const from = placeOf(event.target, wrapRef.current);
-    if (!from.sectionId) return;
-    if (event.relatedTarget) tidy(from, placeOf(event.relatedTarget, wrapRef.current));
-    else leaving.current = from; // not known yet where focus is going
+    announce(message);
   }
 
   if (!spec || spec.kind !== "sections") return null; // the layout named a field the template doesn't have
@@ -260,7 +289,7 @@ export function FieldSections({ field }: { field: string }) {
   }
 
   return (
-    <div ref={wrapRef} className="keepsake-sections" onBlur={handleBlur}>
+    <div ref={wrapRef} className="keepsake-sections">
       {sections.map((section, index) => {
         const name = `${sectionWord} ${index + 1}`;
         const nameLower = `${sectionLower} ${index + 1}`;
@@ -374,10 +403,10 @@ export function FieldSections({ field }: { field: string }) {
                   key={blockSpec.kind}
                   type="button"
                   className="edit-add"
-                  aria-label={`Add ${blockSpec.heading.toLowerCase()} to ${nameLower}`}
+                  aria-label={`${blockSpec.addLabel} in ${nameLower}`}
                   onClick={() => addBlock(section, blockSpec)}
                 >
-                  + {blockSpec.heading}
+                  + {blockSpec.addLabel}
                 </button>
               ))}
             </p>

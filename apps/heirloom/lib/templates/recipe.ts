@@ -16,8 +16,8 @@ export type RecipeFields = {
 
 // The two kinds of block a recipe section can hold.
 const RECIPE_BLOCKS: BlockSpec[] = [
-  { kind: "ingredients", heading: "Ingredients", itemLabel: "Ingredient", role: "aside" },
-  { kind: "method", heading: "Method", itemLabel: "Step", multiline: true, ordered: true, role: "main" },
+  { kind: "ingredients", heading: "Ingredients", addLabel: "New ingredient list", itemLabel: "Ingredient", role: "aside" },
+  { kind: "method", heading: "Method", addLabel: "New method", itemLabel: "Step", multiline: true, ordered: true, role: "main" },
 ];
 
 // The model's answer is untrusted: accept it only if it has exactly this shape.
