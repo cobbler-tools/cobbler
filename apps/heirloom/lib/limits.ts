@@ -49,6 +49,11 @@ export const SAVED_PAGES_GLOBAL = 5000;
 // few kilobytes; this is far above that and well below anything that would strain a row.
 export const MAX_RECIPE_FIELDS_BYTES = 256 * 1024;
 
+// How many recipes one saved page can hold, and the largest JSON for all of them together.
+// Both only bound what one request can make the server read and store.
+export const MAX_RECIPES_PER_PAGE = 30;
+export const MAX_PAGE_RECIPES_BYTES = 1024 * 1024;
+
 // Sign-in codes.
 export const CODE_TTL_MINUTES = 10;
 export const CODE_MAX_ATTEMPTS = 5;

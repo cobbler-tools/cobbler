@@ -426,3 +426,94 @@ export function moveLine(
   });
   return placed ? result : documents;
 }
+
+// ── Saving ──────────────────────────────────────────────────────────────────
+// What is stored for one saved document (the `fields` column of `recipes`): the document
+// exactly as edited, minus its id and source, which have their own columns.
+export type SavedFields = Pick<ReviewDocument, "values" | "unwritten" | "blended" | "headings">;
+
+export function toSavedFields(document: ReviewDocument): SavedFields {
+  const { values, unwritten, blended, headings } = document;
+  return { values, unwritten, blended, headings };
+}
+
+// A language code as stored: two or three letters, lower case. "" for anything else.
+export function savedLanguage(raw: unknown): string {
+  const code = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  return /^[a-z]{2,3}$/.test(code) ? code : "";
+}
+
+// The defensive rebuild. Saved fields cross the network twice (browser → server when
+// saving, server → browser when reopening) and are untrusted both times. This keeps only
+// what the template's field specs allow, in exactly the shapes above:
+// - a field the template doesn't have is dropped; a missing one becomes empty;
+// - anything of the wrong type becomes empty;
+// - an origin that isn't "written" is "added", so nothing can claim to be the writer's
+//   words by accident;
+// - an id that is missing, malformed or repeated is replaced with a new one.
+export function fromSavedFields(specs: FieldSpec[], raw: unknown): SavedFields {
+  const source = isRecord(raw) ? raw : {};
+  const rawValues = isRecord(source.values) ? source.values : {};
+  const seen = new Set<string>();
+
+  const readId = (value: unknown): string => {
+    const id = typeof value === "string" && /^[\w-]{1,64}$/.test(value) && !seen.has(value) ? value : newId();
+    seen.add(id);
+    return id;
+  };
+  const readLabel = (value: unknown): ReviewLabel => {
+    const label = isRecord(value) ? value : {};
+    return {
+      text: typeof label.text === "string" ? label.text : "",
+      origin: label.origin === "written" ? "written" : "added",
+      ...(label.blend === true && { blend: true }),
+    };
+  };
+  const readLines = (value: unknown): ReviewLine[] =>
+    (Array.isArray(value) ? value : []).filter(isRecord).map((line) => ({
+      id: readId(line.id),
+      text: typeof line.text === "string" ? line.text : "",
+      origin: line.origin === "written" ? "written" : "added",
+      ...(line.blend === true && { blend: true }),
+    }));
+  const readSections = (blocks: BlockSpec[], value: unknown): ReviewSection[] =>
+    (Array.isArray(value) ? value : []).filter(isRecord).map((section) => ({
+      id: readId(section.id),
+      label: readLabel(section.label),
+      ...(typeof section.suggestion === "string" && section.suggestion.trim() && { suggestion: section.suggestion.trim() }),
+      blocks: (Array.isArray(section.blocks) ? section.blocks : [])
+        .filter(isRecord)
+        .filter((block) => blocks.some((spec) => spec.kind === block.kind)) // a kind the template doesn't have
+        .map((block) => ({
+          id: readId(block.id),
+          kind: block.kind as string,
+          heading: readLabel(block.heading),
+          lines: readLines(block.lines),
+        })),
+    }));
+
+  const values: ReviewValues = {};
+  for (const spec of specs) {
+    const value = rawValues[spec.key];
+    if (spec.kind === "list") values[spec.key] = readLines(value);
+    else if (spec.kind === "sections") values[spec.key] = readSections(spec.blocks, value);
+    else values[spec.key] = typeof value === "string" ? value : "";
+  }
+
+  // Only single text fields can be "unwritten" or "blended".
+  const textKeys = specs.filter((spec) => spec.kind === "text" || spec.kind === "longText").map((spec) => spec.key);
+  const readKeys = (value: unknown): string[] =>
+    textKeys.filter((key) => Array.isArray(value) && value.includes(key));
+
+  const rawHeadings = isRecord(source.headings) ? source.headings : {};
+  const headings: Record<string, ReviewLabel> = {};
+  for (const spec of specs) {
+    if (isRecord(rawHeadings[spec.key])) headings[spec.key] = readLabel(rawHeadings[spec.key]);
+  }
+
+  return { values, unwritten: readKeys(source.unwritten), blended: readKeys(source.blended), headings };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}

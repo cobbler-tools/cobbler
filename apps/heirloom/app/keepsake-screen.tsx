@@ -50,7 +50,17 @@ type KeepsakeScreenProps = {
   styleId: KeepsakeStyleId;
   onStyleChange: (styleId: KeepsakeStyleId) => void;
   note?: string; // e.g. how many free pages are left
+  save?: SaveControls; // set when the keepsake can be saved to the visitor's library
   onChooseAnother: () => void;
+};
+
+// Saving, as the caller runs it. This screen only shows the button and the status line.
+export type SaveControls = {
+  saved: boolean; // the page is in the library (later changes may still be unsaved)
+  busy: boolean; // a save is running
+  status: string; // the quiet status line, e.g. "Not saved yet."
+  error: string | null;
+  onSave: () => void;
 };
 
 // One document on the keepsake page: the template's content for it, editable in place.
@@ -137,8 +147,18 @@ export function KeepsakeScreen({
   styleId,
   onStyleChange,
   note,
+  save,
   onChooseAnother,
 }: KeepsakeScreenProps) {
+  // The Save button goes away once the page is saved: if it had focus, hand focus to the
+  // status line that takes its place, so keyboard users are not left nowhere.
+  const saveStatusRef = useRef<HTMLParagraphElement>(null);
+  const isSaved = save?.saved ?? false;
+  useEffect(() => {
+    // Focus is on the page itself only when the element that had it was just removed.
+    if (isSaved && document.activeElement === document.body) saveStatusRef.current?.focus();
+  }, [isSaved]);
+
   const headingRef = useRef<HTMLHeadingElement>(null);
   const pageRef = useRef<HTMLElement>(null);
   const [announcement, setAnnouncement] = useState("");
@@ -246,9 +266,32 @@ export function KeepsakeScreen({
           Your keepsake page
         </h2>
         <p className="picker-hint">
-          Click any text on the page to fix it against the original. Nothing is saved yet: your changes stay in this
-          browser tab.
+          Click any text on the page to fix it against the original.
+          {!save && " Nothing is saved: your changes stay in this browser tab."}
         </p>
+
+        {save && (
+          <div className="save-panel">
+            {!save.saved && (
+              <button
+                type="button"
+                className="cta"
+                aria-disabled={save.busy}
+                onClick={save.onSave}
+              >
+                {save.busy ? "Saving…" : "Save to my Heirloom"}
+              </button>
+            )}
+            <p ref={saveStatusRef} className="picker-hint" role="status" tabIndex={-1}>
+              {save.status}
+            </p>
+            {save.error && (
+              <p className="picker-error" role="alert">
+                {save.error}
+              </p>
+            )}
+          </div>
+        )}
 
         {several && (
           <nav className="document-list" aria-labelledby="document-list-heading">

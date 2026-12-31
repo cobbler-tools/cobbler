@@ -8,7 +8,11 @@
 // 5. Signed-in visitors get "Transcribe", which posts the page to /api/transcribe and then
 //    opens the keepsake screen, where the text is checked and fixed on the finished page.
 //    Everyone else gets the email gate in its place.
-// 6b. While a transcription runs or a keepsake is open, warn before the tab is refreshed or closed.
+// 5b. On the keepsake screen, "Save to my Heirloom" posts the page image, the layout and the
+//     documents as edited to /api/library/pages. The answer carries the saved page's id and
+//     version and each document's id in the library. A quiet status line says where things stand.
+// 6b. While a transcription runs or the keepsake holds anything unsaved, warn before the tab is
+//     refreshed or closed.
 // 6c. The edited documents (a page may hold several) and the chosen layout live here, so nothing
 //     is lost when the layout changes. Each document records the page it came from.
 // 6. "Remove" cancels any request, clears everything and returns focus to the input.
@@ -18,7 +22,7 @@ import { useEffect, useRef, useState } from "react";
 import { readError } from "../lib/read-error";
 import { DEFAULT_KEEPSAKE_STYLE, type KeepsakeStyleId } from "../lib/keepsake-styles";
 import { isPlan, type Plan } from "../lib/limits";
-import { toReviewDocuments, type ReviewDocument } from "../lib/review";
+import { toReviewDocuments, toSavedFields, type ReviewDocument } from "../lib/review";
 import { getTemplate } from "../lib/templates";
 import { EmailGate } from "./email-gate";
 import { KeepsakeScreen } from "./keepsake-screen";
@@ -65,6 +69,29 @@ function readUsage(data: unknown): Usage | null {
   return freePagesLeft === null && isPlan(plan) ? { plan, left: null } : null;
 }
 
+// A page once it is in the library. `documents` and `styleId` are exactly what was saved:
+// while the screen still shows those same values, nothing is unsaved.
+type SavedPage = {
+  pageId: string;
+  version: number; // goes up with every save, so two tabs can't silently overwrite each other
+  recipeIds: Record<string, string>; // a document's id in this tab → its id in the library
+  documents: ReviewDocument[];
+  styleId: KeepsakeStyleId;
+};
+
+// The server's answer to a save, checked: null if it is not in the expected shape.
+function readSaved(data: unknown, sent: ReviewDocument[]): Pick<SavedPage, "pageId" | "version" | "recipeIds"> | null {
+  if (typeof data !== "object" || data === null) return null;
+  const { pageId, version, recipeIds } = data as Record<string, unknown>;
+  if (typeof pageId !== "string" || typeof version !== "number" || !Array.isArray(recipeIds)) return null;
+  if (recipeIds.length !== sent.length || recipeIds.some((id) => typeof id !== "string")) return null;
+  return {
+    pageId,
+    version,
+    recipeIds: Object.fromEntries(sent.map((document, index) => [document.id, recipeIds[index] as string])),
+  };
+}
+
 type PagePickerProps = {
   templateId: string; // looked up in the template registry for its fields and layout
   signedInAs: string | null; // the visitor's verified email, if they are signed in
@@ -78,6 +105,7 @@ export function PagePicker({ templateId, signedInAs }: PagePickerProps) {
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
   const requestRef = useRef<AbortController | null>(null);
+  const saveRequestRef = useRef<AbortController | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [previewFailed, setPreviewFailed] = useState(false);
@@ -91,10 +119,15 @@ export function PagePicker({ templateId, signedInAs }: PagePickerProps) {
   const [styleId, setStyleId] = useState<KeepsakeStyleId>(DEFAULT_KEEPSAKE_STYLE);
   const [usage, setUsage] = useState<Usage | null>(null);
   const focusInputNext = useRef(false);
+  // Saving to the library.
+  const [saved, setSaved] = useState<SavedPage | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  // Something on the keepsake is not in the library: it was never saved, or has changed since.
+  const unsaved = review !== null && (saved === null || saved.documents !== review || saved.styleId !== styleId);
 
-  // Nothing is saved yet, so warn before a refresh or tab close would lose
-  // a running transcription or a review that is on screen.
-  const hasUnsavedWork = transcribing || review !== null;
+  // Warn before a refresh or tab close would lose a running transcription or unsaved work.
+  const hasUnsavedWork = transcribing || unsaved;
   useEffect(() => {
     if (!hasUnsavedWork) return;
     const warn = (event: BeforeUnloadEvent) => {
@@ -124,7 +157,13 @@ export function PagePicker({ templateId, signedInAs }: PagePickerProps) {
   }, [file]);
 
   // Cancel a request that is still running if the picker goes away.
-  useEffect(() => () => requestRef.current?.abort(), []);
+  useEffect(
+    () => () => {
+      requestRef.current?.abort();
+      saveRequestRef.current?.abort();
+    },
+    [],
+  );
 
   function clearInput() {
     if (inputRef.current) inputRef.current.value = "";
@@ -134,14 +173,22 @@ export function PagePicker({ templateId, signedInAs }: PagePickerProps) {
   function resetTranscription() {
     requestRef.current?.abort();
     requestRef.current = null;
+    saveRequestRef.current?.abort();
+    saveRequestRef.current = null;
     setTranscribing(false);
     setReview(null);
     setEdited(false);
     setUsage(null);
+    setSaved(null);
+    setSaving(false);
+    setSaveError(null);
   }
 
-  // Edits live only in this tab, so ask before throwing them away.
+  // Unsaved edits live only in this tab, so ask before throwing them away.
   function okToDiscard(): boolean {
+    if (saved) {
+      return !unsaved || window.confirm("Your latest changes aren't saved and will be lost. Continue?");
+    }
     if (!review || !edited) return true;
     return window.confirm("Your changes to this transcription aren't saved and will be lost. Continue?");
   }
@@ -235,6 +282,59 @@ export function PagePicker({ templateId, signedInAs }: PagePickerProps) {
         setTranscribing(false);
       }
     }
+  }
+
+  async function handleSave() {
+    if (!file || !review || saved || saving) return; // ignore repeat presses while a save runs
+
+    // Exactly what is sent, so later edits made while the request runs still count as unsaved.
+    const sentDocuments = review;
+    const sentStyle = styleId;
+    const controller = new AbortController();
+    saveRequestRef.current = controller;
+    setSaving(true);
+    setSaveError(null);
+
+    try {
+      const body = new FormData();
+      body.append("page", file);
+      body.append("template", templateId);
+      body.append("layout", sentStyle);
+      body.append(
+        "recipes",
+        JSON.stringify(
+          sentDocuments.map((document) => ({ language: document.language, fields: toSavedFields(document) })),
+        ),
+      );
+      const response = await fetch("/api/library/pages", { method: "POST", body, signal: controller.signal });
+
+      if (!response.ok) {
+        setSaveError(await readError(response, "The page couldn't be saved. Please try again."));
+        if (response.status === 401) router.refresh(); // the sign-in has ended: bring the gate back
+        return;
+      }
+      const answer = readSaved(await response.json(), sentDocuments);
+      if (!answer) {
+        setSaveError("The page may not have been saved: the answer couldn't be read. Please try again later.");
+        return;
+      }
+      setSaved({ ...answer, documents: sentDocuments, styleId: sentStyle });
+    } catch {
+      if (controller.signal.aborted) return; // removed or replaced: nothing to report
+      setSaveError("The page couldn't be sent. Check your connection and try again.");
+    } finally {
+      if (saveRequestRef.current === controller) {
+        saveRequestRef.current = null;
+        setSaving(false);
+      }
+    }
+  }
+
+  // The quiet line under the Save button.
+  function saveStatus(): string {
+    if (saving) return "Saving…";
+    if (!saved) return "Not saved yet.";
+    return unsaved ? "Saved. Changes made since then are not saved yet." : "Saved to your Heirloom.";
   }
 
   async function handleSignOut() {
@@ -336,6 +436,11 @@ export function PagePicker({ templateId, signedInAs }: PagePickerProps) {
           styleId={styleId}
           onStyleChange={setStyleId}
           note={usage === null ? undefined : usageText(usage)}
+          save={
+            signedInAs
+              ? { saved: saved !== null, busy: saving, status: saveStatus(), error: saveError, onSave: handleSave }
+              : undefined
+          }
           onChooseAnother={handleRemove}
         />
       )}
