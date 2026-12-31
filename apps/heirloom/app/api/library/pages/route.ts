@@ -12,17 +12,15 @@
 // 7. Return the new page's id and version and the recipes' ids, in the order sent.
 import { createHash } from "node:crypto";
 import { KEEPSAKE_STYLES } from "../../../../lib/keepsake-styles";
-import { savePage, type NewRecipe } from "../../../../lib/library";
-import { MAX_PAGE_RECIPES_BYTES, MAX_RECIPE_FIELDS_BYTES, MAX_RECIPES_PER_PAGE } from "../../../../lib/limits";
+import { readSentRecipes, savePage } from "../../../../lib/library";
+import { MAX_PAGE_RECIPES_BYTES, MAX_RECIPES_PER_PAGE } from "../../../../lib/limits";
 import { MAX_PAGE_BYTES, MAX_PAGE_LABEL, PAGE_TYPES_LABEL, sniffPageType } from "../../../../lib/pages";
 import { fail } from "../../../../lib/respond";
-import { documentTitle, fromSavedFields, savedLanguage } from "../../../../lib/review";
 import { getSession } from "../../../../lib/session";
 import { getTemplate } from "../../../../lib/templates";
 
 export const runtime = "nodejs";
 
-const MAX_TITLE_LENGTH = 300;
 const MAX_FILENAME_LENGTH = 255;
 
 export async function POST(request: Request) {
@@ -69,23 +67,13 @@ export async function POST(request: Request) {
   } catch {
     sent = null;
   }
-  if (!Array.isArray(sent) || sent.length === 0) return fail(400, "Nothing to save was sent.");
-  if (sent.length > MAX_RECIPES_PER_PAGE) {
-    return fail(413, `A page can hold at most ${MAX_RECIPES_PER_PAGE} ${template.multiple?.many ?? "documents"}.`);
-  }
-
-  const recipes: NewRecipe[] = [];
-  for (const item of sent) {
-    const raw: Record<string, unknown> = typeof item === "object" && item !== null ? item : {};
-    const fields = fromSavedFields(template.fields, raw.fields);
-    if (Buffer.byteLength(JSON.stringify(fields)) > MAX_RECIPE_FIELDS_BYTES) {
-      return fail(413, "There is too much text on this page to save.");
+  const read = readSentRecipes(template.fields, sent);
+  if (!read.ok) {
+    if (read.reason === "too-many") {
+      return fail(413, `A page can hold at most ${MAX_RECIPES_PER_PAGE} ${template.multiple?.many ?? "documents"}.`);
     }
-    recipes.push({
-      title: documentTitle(template.fields, fields.values).slice(0, MAX_TITLE_LENGTH),
-      language: savedLanguage(raw.language),
-      fields,
-    });
+    if (read.reason === "too-large") return fail(413, "There is too much text on this page to save.");
+    return fail(400, "Nothing to save was sent.");
   }
 
   const result = await savePage({
@@ -96,7 +84,7 @@ export async function POST(request: Request) {
     hash: createHash("sha256").update(bytes).digest("hex"),
     template: template.id,
     layout,
-    recipes,
+    recipes: read.recipes, // a new page's recipes get new ids: any id sent is ignored
   });
 
   if (!result.ok) {

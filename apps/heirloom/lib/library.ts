@@ -4,10 +4,21 @@
 // the request), so one account can never read or change another's rows.
 import type postgres from "postgres";
 import { getDb } from "./db";
-import { isPlan, PLANS_THAT_CAN_SAVE, SAVED_PAGES_BY_PLAN, SAVED_PAGES_GLOBAL, type Plan } from "./limits";
+import {
+  isPlan,
+  MAX_RECIPE_FIELDS_BYTES,
+  MAX_RECIPES_PER_PAGE,
+  PLANS_THAT_CAN_SAVE,
+  SAVED_PAGES_BY_PLAN,
+  SAVED_PAGES_GLOBAL,
+  type Plan,
+} from "./limits";
 import { deleteOriginal, originalKey, putOriginal } from "./originals";
 import type { PageType } from "./pages";
-import type { SavedFields } from "./review";
+import { documentTitle, fromSavedFields, savedLanguage, type SavedFields } from "./review";
+import type { FieldSpec } from "./templates/types";
+
+const MAX_TITLE_LENGTH = 300;
 
 // One recipe to store. The caller has already rebuilt `fields` defensively and checked its size.
 export type NewRecipe = { title: string; language: string; fields: SavedFields };
@@ -113,6 +124,156 @@ export async function savePage(page: NewPage): Promise<SaveResult> {
     if (!(await deleteOriginal(key))) console.error(`library: orphaned image ${key}`);
     if (error instanceof Refused) return error.refusal;
     console.error("library: saving a page failed");
+    return { ok: false, reason: "unavailable" };
+  }
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+export function isUuid(value: unknown): value is string {
+  return typeof value === "string" && UUID.test(value);
+}
+
+// A recipe as sent for an auto-save: `id` is its id in the library, or null if it has none yet.
+export type SentRecipe = NewRecipe & { id: string | null };
+
+// The recipes in a request body, rebuilt against the template's fields (see `fromSavedFields`):
+// only known fields in known shapes are kept, sizes are capped, and each title is worked
+// out here rather than taken from the browser. An id that is not a uuid counts as none.
+export function readSentRecipes(
+  specs: FieldSpec[],
+  sent: unknown,
+): { ok: true; recipes: SentRecipe[] } | { ok: false; reason: "empty" | "too-many" | "too-large" | "repeated" } {
+  if (!Array.isArray(sent) || sent.length === 0) return { ok: false, reason: "empty" };
+  if (sent.length > MAX_RECIPES_PER_PAGE) return { ok: false, reason: "too-many" };
+
+  const recipes: SentRecipe[] = [];
+  const ids = new Set<string>();
+  for (const item of sent) {
+    const raw: Record<string, unknown> = typeof item === "object" && item !== null ? item : {};
+    const fields = fromSavedFields(specs, raw.fields);
+    if (new TextEncoder().encode(JSON.stringify(fields)).length > MAX_RECIPE_FIELDS_BYTES) {
+      return { ok: false, reason: "too-large" };
+    }
+    const id = isUuid(raw.id) ? raw.id : null;
+    if (id !== null) {
+      if (ids.has(id)) return { ok: false, reason: "repeated" };
+      ids.add(id);
+    }
+    recipes.push({
+      id,
+      title: documentTitle(specs, fields.values).slice(0, MAX_TITLE_LENGTH),
+      language: savedLanguage(raw.language),
+      fields,
+    });
+  }
+  return { ok: true, recipes };
+}
+
+// The template of a saved page's recipes: null if the page is not this owner's (or does not
+// exist), undefined if the database could not be reached.
+export async function pageTemplate(ownerId: number, pageId: string): Promise<string | null | undefined> {
+  const sql = getDb();
+  if (!sql) return undefined;
+  try {
+    const [row] = await sql<{ template: string }[]>`
+      select recipes.template
+      from pages join recipes on recipes.owner = pages.owner
+        and recipes.source @> jsonb_build_array(jsonb_build_object('page_id', pages.id))
+      where pages.id = ${pageId} and pages.owner = ${ownerId}
+      limit 1
+    `;
+    return row?.template ?? null;
+  } catch {
+    console.error("library: could not reach the database to read a page");
+    return undefined;
+  }
+}
+
+export type UpdateResult =
+  | { ok: true; version: number; recipeIds: string[] } // ids in the order sent
+  | { ok: false; reason: "not-found" | "conflict" | "unavailable" };
+
+// Auto-save: replace a saved page's recipes with the ones sent, in one transaction.
+// 1. Versions: the caller says which version of the page its edits are based on. The first
+//    statement moves the page to the next version only if it is still at that one. No row
+//    back, for a page that exists and is the owner's, means a newer version was saved
+//    elsewhere (another tab or device): answer "conflict" and change nothing.
+//    That statement also locks the page's row, so two saves of one page cannot interleave.
+// 2. Recipes that exist are updated; ones without a known id are inserted (e.g. after
+//    undoing a merge); ones no longer sent are deleted (e.g. after a merge).
+// Positions follow the order sent. `recipes` is never empty: the caller refuses that.
+export async function updatePageRecipes(update: {
+  ownerId: number;
+  pageId: string;
+  version: number; // the version the edits are based on
+  template: string;
+  layout: string;
+  recipes: SentRecipe[];
+}): Promise<UpdateResult> {
+  const { ownerId, pageId } = update;
+  const sql = getDb();
+  if (!sql || update.recipes.length === 0) return { ok: false, reason: "unavailable" };
+
+  try {
+    return await sql.begin(async (tx): Promise<UpdateResult> => {
+      const [moved] = await tx<{ version: number }[]>`
+        update pages set version = version + 1
+        where id = ${pageId} and owner = ${ownerId} and version = ${update.version}
+        returning version
+      `;
+      if (!moved) {
+        const [page] = await tx`select 1 from pages where id = ${pageId} and owner = ${ownerId}`;
+        return { ok: false, reason: page ? "conflict" : "not-found" };
+      }
+
+      const fromThisPage = tx.json([{ page_id: pageId }]);
+      const existing = await tx<{ id: string }[]>`
+        select id from recipes where owner = ${ownerId} and source @> ${fromThisPage}
+      `;
+      const known = new Set(existing.map((row) => row.id));
+
+      const recipeIds: string[] = [];
+      for (const [index, recipe] of update.recipes.entries()) {
+        const position = index + 1;
+        const fields = tx.json(recipe.fields as unknown as postgres.JSONValue);
+        if (recipe.id !== null && known.has(recipe.id)) {
+          // Only this page's entry in `source` changes: its position.
+          await tx`
+            update recipes set
+              title = ${recipe.title}, fields = ${fields}, language = ${recipe.language || null},
+              layout = ${update.layout}, updated_at = now(),
+              source = (
+                select jsonb_agg(
+                  case when entry->>'page_id' = ${pageId}
+                    then jsonb_set(entry, '{position}', to_jsonb(${position}::int)) else entry end
+                )
+                from jsonb_array_elements(source) as entry
+              )
+            where id = ${recipe.id} and owner = ${ownerId}
+          `;
+          recipeIds.push(recipe.id);
+        } else {
+          const [row] = await tx<{ id: string }[]>`
+            insert into recipes (owner, template, title, fields, language, layout, source)
+            values (
+              ${ownerId}, ${update.template}, ${recipe.title}, ${fields},
+              ${recipe.language || null}, ${update.layout}, ${tx.json([{ page_id: pageId, position }])}
+            )
+            returning id
+          `;
+          recipeIds.push(row.id);
+        }
+      }
+
+      const gone = existing.map((row) => row.id).filter((id) => !recipeIds.includes(id));
+      if (gone.length > 0) {
+        await tx`delete from recipes where owner = ${ownerId} and id in ${tx(gone)}`;
+      }
+      return { ok: true, version: moved.version, recipeIds };
+    });
+  } catch {
+    console.error("library: updating a page's recipes failed");
     return { ok: false, reason: "unavailable" };
   }
 }

@@ -11,6 +11,8 @@
 // 5b. On the keepsake screen, "Save to my Heirloom" posts the page image, the layout and the
 //     documents as edited to /api/library/pages. The answer carries the saved page's id and
 //     version and each document's id in the library. A quiet status line says where things stand.
+// 5c. From then on every change is saved by itself (see use-auto-save.ts). If the page was
+//     changed in another tab or on another device, saving stops and the visitor is told to reload.
 // 6b. While a transcription runs or the keepsake holds anything unsaved, warn before the tab is
 //     refreshed or closed.
 // 6c. The edited documents (a page may hold several) and the chosen layout live here, so nothing
@@ -26,6 +28,7 @@ import { toReviewDocuments, toSavedFields, type ReviewDocument } from "../lib/re
 import { getTemplate } from "../lib/templates";
 import { EmailGate } from "./email-gate";
 import { KeepsakeScreen } from "./keepsake-screen";
+import { readRecipeIds, useAutoSave, type SavedPage } from "./use-auto-save";
 import {
   ACCEPTED_PAGE_EXTENSIONS,
   ACCEPTED_PAGE_TYPES,
@@ -69,29 +72,6 @@ function readUsage(data: unknown): Usage | null {
   return freePagesLeft === null && isPlan(plan) ? { plan, left: null } : null;
 }
 
-// A page once it is in the library. `documents` and `styleId` are exactly what was saved:
-// while the screen still shows those same values, nothing is unsaved.
-type SavedPage = {
-  pageId: string;
-  version: number; // goes up with every save, so two tabs can't silently overwrite each other
-  recipeIds: Record<string, string>; // a document's id in this tab → its id in the library
-  documents: ReviewDocument[];
-  styleId: KeepsakeStyleId;
-};
-
-// The server's answer to a save, checked: null if it is not in the expected shape.
-function readSaved(data: unknown, sent: ReviewDocument[]): Pick<SavedPage, "pageId" | "version" | "recipeIds"> | null {
-  if (typeof data !== "object" || data === null) return null;
-  const { pageId, version, recipeIds } = data as Record<string, unknown>;
-  if (typeof pageId !== "string" || typeof version !== "number" || !Array.isArray(recipeIds)) return null;
-  if (recipeIds.length !== sent.length || recipeIds.some((id) => typeof id !== "string")) return null;
-  return {
-    pageId,
-    version,
-    recipeIds: Object.fromEntries(sent.map((document, index) => [document.id, recipeIds[index] as string])),
-  };
-}
-
 type PagePickerProps = {
   templateId: string; // looked up in the template registry for its fields and layout
   signedInAs: string | null; // the visitor's verified email, if they are signed in
@@ -123,11 +103,15 @@ export function PagePicker({ templateId, signedInAs }: PagePickerProps) {
   const [saved, setSaved] = useState<SavedPage | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  // Once the page is saved, later changes are sent by themselves.
+  const autoSave = useAutoSave(saved, review, styleId, setSaved);
   // Something on the keepsake is not in the library: it was never saved, or has changed since.
-  const unsaved = review !== null && (saved === null || saved.documents !== review || saved.styleId !== styleId);
+  const unsaved = review !== null && (saved === null || autoSave.unsaved);
 
   // Warn before a refresh or tab close would lose a running transcription or unsaved work.
-  const hasUnsavedWork = transcribing || unsaved;
+  // Not after a conflict: nothing more can be saved from this tab, and the visitor has been
+  // told to reload.
+  const hasUnsavedWork = transcribing || (unsaved && autoSave.state !== "conflict");
   useEffect(() => {
     if (!hasUnsavedWork) return;
     const warn = (event: BeforeUnloadEvent) => {
@@ -313,12 +297,20 @@ export function PagePicker({ templateId, signedInAs }: PagePickerProps) {
         if (response.status === 401) router.refresh(); // the sign-in has ended: bring the gate back
         return;
       }
-      const answer = readSaved(await response.json(), sentDocuments);
-      if (!answer) {
+      const data: unknown = await response.json();
+      const answer = typeof data === "object" && data !== null ? (data as Record<string, unknown>) : {};
+      const recipeIds = readRecipeIds(answer.recipeIds, sentDocuments);
+      if (typeof answer.pageId !== "string" || typeof answer.version !== "number" || !recipeIds) {
         setSaveError("The page may not have been saved: the answer couldn't be read. Please try again later.");
         return;
       }
-      setSaved({ ...answer, documents: sentDocuments, styleId: sentStyle });
+      setSaved({
+        pageId: answer.pageId,
+        version: answer.version,
+        recipeIds,
+        documents: sentDocuments,
+        styleId: sentStyle,
+      });
     } catch {
       if (controller.signal.aborted) return; // removed or replaced: nothing to report
       setSaveError("The page couldn't be sent. Check your connection and try again.");
@@ -332,9 +324,10 @@ export function PagePicker({ templateId, signedInAs }: PagePickerProps) {
 
   // The quiet line under the Save button.
   function saveStatus(): string {
-    if (saving) return "Saving…";
-    if (!saved) return "Not saved yet.";
-    return unsaved ? "Saved. Changes made since then are not saved yet." : "Saved to your Heirloom.";
+    if (!saved) return saving ? "Saving…" : "Not saved yet.";
+    if (autoSave.state === "conflict") return "Changes are no longer being saved from this tab.";
+    if (autoSave.state === "failed") return "Couldn't save.";
+    return unsaved ? "Saving…" : "Saved to your Heirloom.";
   }
 
   async function handleSignOut() {
@@ -438,7 +431,15 @@ export function PagePicker({ templateId, signedInAs }: PagePickerProps) {
           note={usage === null ? undefined : usageText(usage)}
           save={
             signedInAs
-              ? { saved: saved !== null, busy: saving, status: saveStatus(), error: saveError, onSave: handleSave }
+              ? {
+                  saved: saved !== null,
+                  busy: saving,
+                  status: saveStatus(),
+                  error: saved ? autoSave.error : saveError,
+                  onSave: handleSave,
+                  onRetry: autoSave.state === "failed" ? autoSave.retry : undefined,
+                  onReload: autoSave.state === "conflict" ? () => window.location.reload() : undefined,
+                }
               : undefined
           }
           onChooseAnother={handleRemove}

@@ -61,6 +61,8 @@ export type SaveControls = {
   status: string; // the quiet status line, e.g. "Not saved yet."
   error: string | null;
   onSave: () => void;
+  onRetry?: () => void; // set when an auto-save failed and can be tried again
+  onReload?: () => void; // set when the page was changed somewhere else: saving has stopped
 };
 
 // One document on the keepsake page: the template's content for it, editable in place.
@@ -282,12 +284,27 @@ export function KeepsakeScreen({
                 {save.busy ? "Saving…" : "Save to my Heirloom"}
               </button>
             )}
-            <p ref={saveStatusRef} className="picker-hint" role="status" tabIndex={-1}>
+            {/* Announced while saving is the visitor's own action. Once every edit saves by
+                itself, "Saving…" and "Saved" stay quiet; only problems are announced. */}
+            <p ref={saveStatusRef} className="picker-hint" role={save.saved ? undefined : "status"} tabIndex={-1}>
               {save.status}
             </p>
-            {save.error && (
+            {save.error && !save.onReload && (
               <p className="picker-error" role="alert">
-                {save.error}
+                {save.error}{" "}
+                {save.onRetry && (
+                  <button type="button" className="link-button" onClick={save.onRetry}>
+                    Retry
+                  </button>
+                )}
+              </p>
+            )}
+            {save.onReload && (
+              <p className="picker-error" role="alert">
+                This page changed somewhere else. Reload to see the latest.{" "}
+                <button type="button" className="link-button" onClick={save.onReload}>
+                  Reload
+                </button>
               </p>
             )}
           </div>
