@@ -368,15 +368,6 @@ h3:not(.keepsake *) {
 
 .picker-error { margin: var(--space-1) 0 0; color: var(--md-sys-color-error); font-weight: var(--md-sys-typescale-title-small-weight); }
 
-.preview { margin: var(--space-2) 0 0; }
-.preview img {
-  display: block;
-  max-width: 100%;
-  max-height: 32rem;
-  object-fit: contain;
-  border: 1px solid var(--md-sys-color-outline-variant);
-  border-radius: var(--md-sys-shape-corner-medium);
-}
 .preview-fallback {
   margin: 0;
   padding: var(--space-2);
@@ -385,8 +376,6 @@ h3:not(.keepsake *) {
 }
 /* The same box on the keepsake page (when the original can't be shown): paper colours. */
 .keepsake .preview-fallback { border-color: var(--keepsake-muted); border-radius: var(--keepsake-radius); }
-.preview figcaption { margin-top: var(--space-1); color: var(--md-sys-color-on-surface-variant); overflow-wrap: anywhere; }
-
 .picker-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); margin-top: var(--space-2); }
 .picker-account { margin: 0 0 var(--space-2); color: var(--md-sys-color-on-surface-variant); overflow-wrap: anywhere; }
 
@@ -480,7 +469,6 @@ main:has(.keepsake) { max-width: 84rem; }
 /* Places that take focus after an action (a heading, a notice, a status line). */
 h1:focus-visible,
 .keepsake-side h2:focus-visible,
-.duplicate-notice:focus-visible,
 .save-panel .picker-hint:focus-visible { outline: var(--md-sys-state-focus-indicator-thickness) solid var(--md-sys-color-secondary); outline-offset: var(--md-sys-state-focus-indicator-outer-offset); }
 @media (max-width: 60rem) {
   .keepsake-screen { grid-template-columns: minmax(0, 1fr); }
@@ -595,16 +583,6 @@ h1:focus-visible,
 .page-card .picker-error { font-size: var(--md-sys-typescale-body-small-size); }
 
 /* "You've already saved this page": the notice and its two choices. */
-.duplicate-notice {
-  margin: var(--space-2) 0;
-  padding: var(--space-2);
-  border-radius: var(--md-sys-shape-corner-medium);
-  background: var(--md-sys-color-surface-container-high);
-  color: var(--md-sys-color-on-surface);
-}
-.duplicate-notice p { margin: 0; }
-.duplicate-notice .picker-actions { margin-top: var(--space-1); }
-
 /* "Save to my Heirloom" and its quiet status line. */
 .save-panel { margin: var(--space-2) 0; }
 .save-panel .picker-hint { margin: var(--space-1) 0 0; }

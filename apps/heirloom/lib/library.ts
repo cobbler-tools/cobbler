@@ -18,7 +18,6 @@ import {
 } from "./limits";
 import { DEFAULT_KEEPSAKE_STYLE } from "./keepsake-styles";
 import { deleteOriginal, modelCopyKey, originalKey, putOriginal, thumbnailKey } from "./originals";
-import type { PageType } from "./pages";
 import {
   documentTitle,
   fromSavedFields,
@@ -34,22 +33,9 @@ const MAX_TITLE_LENGTH = 300;
 // One recipe to store. The caller has already rebuilt `fields` defensively and checked its size.
 export type NewRecipe = { title: string; language: string; fields: SavedFields };
 
-export type NewPage = {
-  ownerId: number;
-  bytes: Uint8Array;
-  type: PageType; // found from the image's bytes, not the browser's claim
-  filename: string | null;
-  hash: string; // sha-256 of the image, hex
-  template: string;
-  layout: string;
-  recipes: NewRecipe[]; // in reading order; never empty
-};
-
 type Refusal =
   | { ok: false; reason: "plan" | "global" | "unavailable" } // plan: this plan cannot save
   | { ok: false; reason: "account"; limit: number }; // the account's saved pages are used up
-
-export type SaveResult = { ok: true; pageId: string; version: number; recipeIds: string[] } | Refusal;
 
 // Thrown inside the transaction to undo it when a limit says no.
 class Refused extends Error {
@@ -58,7 +44,7 @@ class Refused extends Error {
   }
 }
 
-// Whether this account may save one more page: null if so, or why not.
+// Whether this account may keep one more page: null if so, or why not.
 // The plan comes from the database. Anything unexpected (no row, an unknown value) counts as free.
 async function refusalFor(sql: postgres.Sql | postgres.TransactionSql, ownerId: number): Promise<Refusal | null> {
   const [account] = await sql<{ plan: string }[]>`select plan from emails where id = ${ownerId}`;
@@ -72,71 +58,6 @@ async function refusalFor(sql: postgres.Sql | postgres.TransactionSql, ownerId: 
   const limit = SAVED_PAGES_BY_PLAN[plan]; // null: no per-account limit
   if (limit !== null && mine >= limit) return { ok: false, reason: "account", limit };
   return null;
-}
-
-// Save one page and the recipes found on it.
-// 1. Refuse early if the plan or a limit says no, before storing anything.
-// 2. Ask the database for the page's id, so the image's key is known.
-// 3. Store the image in private storage.
-// 4. One transaction: re-check the limits (one save at a time, so simultaneous saves
-//    cannot slip past them), then insert the batch (of one), the page (version 1) and the recipes.
-// 5. If the transaction fails, remove the image again: no row means nothing could serve it.
-// Saving makes no model call and never counts against free pages.
-export async function savePage(page: NewPage): Promise<SaveResult> {
-  const sql = getDb();
-  if (!sql || page.recipes.length === 0) return { ok: false, reason: "unavailable" };
-
-  let pageId: string;
-  try {
-    const refusal = await refusalFor(sql, page.ownerId);
-    if (refusal) return refusal;
-    [{ id: pageId }] = await sql<{ id: string }[]>`select gen_random_uuid() as id`;
-  } catch {
-    console.error("library: could not reach the database to save a page");
-    return { ok: false, reason: "unavailable" };
-  }
-
-  const key = originalKey(page.ownerId, pageId);
-  if (!(await putOriginal(key, page.bytes, page.type))) return { ok: false, reason: "unavailable" };
-
-  try {
-    return await sql.begin(async (tx): Promise<SaveResult> => {
-      // One save at a time across the app, for the length of this short transaction.
-      await tx`select pg_advisory_xact_lock(hashtext('heirloom:saved-pages'))`;
-      const refusal = await refusalFor(tx, page.ownerId);
-      if (refusal) throw new Refused(refusal);
-
-      const [batch] = await tx<{ id: string }[]>`
-        insert into batches (owner) values (${page.ownerId}) returning id
-      `;
-      const [saved] = await tx<{ version: number }[]>`
-        insert into pages (id, batch_id, owner, image_key, image_type, original_filename, position_in_batch, image_hash)
-        values (${pageId}, ${batch.id}, ${page.ownerId}, ${key}, ${page.type}, ${page.filename}, 1, ${page.hash})
-        returning version
-      `;
-
-      const recipeIds: string[] = [];
-      for (const [index, recipe] of page.recipes.entries()) {
-        const source = [{ page_id: pageId, position: index + 1 }];
-        const [row] = await tx<{ id: string }[]>`
-          insert into recipes (owner, template, title, fields, language, layout, source)
-          values (
-            ${page.ownerId}, ${page.template}, ${recipe.title},
-            ${tx.json(recipe.fields as unknown as postgres.JSONValue)},
-            ${recipe.language || null}, ${page.layout}, ${tx.json(source)}
-          )
-          returning id
-        `;
-        recipeIds.push(row.id);
-      }
-      return { ok: true, pageId, version: saved.version, recipeIds };
-    });
-  } catch (error) {
-    if (!(await deleteOriginal(key))) console.error(`library: orphaned image ${key}`);
-    if (error instanceof Refused) return error.refusal;
-    console.error("library: saving a page failed");
-    return { ok: false, reason: "unavailable" };
-  }
 }
 
 // ── Library first: keep, then read ───────────────────────────────────────────
@@ -187,7 +108,8 @@ export type KeepResult = { ok: true; pageId: string; batchId: string } | Refusal
 // 1. Refuse early if the plan or a limit says no, before storing anything.
 // 2. Ask the database for the page's id, so the files' keys are known.
 // 3. Store the three copies in private storage.
-// 4. One transaction: re-check the limits (one at a time, as `savePage` does), use the batch
+// 4. One transaction: re-check the limits (one page at a time across the app, so simultaneous
+//    uploads cannot slip past them), use the batch
 //    named if it is this owner's or start a new one, and insert the page.
 // 5. If anything fails, remove the files again: no row means nothing could serve them.
 // Keeping makes no model call and never counts against free pages.

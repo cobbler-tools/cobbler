@@ -1,29 +1,30 @@
-// Landing page: pick a page, preview it, sign in by email, and transcribe it with the chosen template.
-import { findEmail } from "../lib/email-codes";
+// Home: what Heirloom is, and the way in.
+// 1. Signed in: the library is home, so go straight to "My recipes".
+// 2. Signed out: what it does, in four steps, and the email gate. After signing in the
+//    page is read again on the server, which takes step 1.
+import { redirect } from "next/navigation";
 import { getSession } from "../lib/session";
-import { templates } from "../lib/templates";
-import { PagePicker } from "./page-picker";
+import { SignIn } from "./recipes/sign-in";
 
 export default async function Home() {
-  // Read the session on the server; only the visitor's own email goes to the client.
   const session = await getSession();
-  const signedInAs = session ? await findEmail(session.emailId) : null;
+  if (session) redirect("/recipes");
 
   return (
     <main>
-      {/* screen-only: left out when a keepsake page is printed */}
-      <h1 className="screen-only">Make a keepsake out of your family&apos;s heirlooms.</h1>
+      <h1>Make a keepsake out of your family&apos;s heirlooms.</h1>
 
-      <h2 className="screen-only">How it works</h2>
-      <ol className="steps screen-only">
-        <li>Upload a photo or scan of the handwritten page.</li>
-        <li>The cobbler reads the handwriting.</li>
-        <li>Look it over beside the original and make any adjustments you&apos;d like.</li>
-        <li>Save it to your Heirloom, or pick a layout and print it as a keepsake.</li>
+      <h2>How it works</h2>
+      <ol className="steps">
+        <li>Add photos of the handwritten pages.</li>
+        <li>The cobbler reads each one.</li>
+        <li>They&apos;re kept in your Heirloom.</li>
+        <li>Fix anything, or print a keepsake, whenever you like.</li>
       </ol>
 
-      {/* Only one template exists so far; choosing between them comes later. */}
-      <PagePicker templateId={templates[0].id} signedInAs={signedInAs} />
+      <section className="picker">
+        <SignIn />
+      </section>
     </main>
   );
 }
