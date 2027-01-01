@@ -149,6 +149,7 @@
   --md-comp-filled-button-container-height: 2.5rem;
   --md-comp-outlined-text-field-container-height: 3.5rem;
   --md-comp-assist-chip-container-height: 2rem;
+  --md-comp-extended-fab-container-height: 3.5rem;
 }
 
 * { box-sizing: border-box; }
@@ -633,6 +634,57 @@ h1:focus-visible,
 .add-photos { margin: 0 0 var(--space-3); }
 .add-photos-notice { margin: var(--space-1) 0 0; }
 .page-card .picker-error { font-size: var(--md-sys-typescale-body-small-size); }
+
+/* Capture bar: on a phone, the way to add photos, fixed at the bottom in thumb reach.
+   Shown by .phone-only, so these rules never reach a wider screen. */
+.capture-bar {
+  position: fixed;
+  inset: auto 0 0 0;
+  z-index: 2; /* above the cards that scroll under it */
+  padding: var(--space-1) var(--space-2) calc(var(--space-1) + env(safe-area-inset-bottom, 0px));
+  background: var(--md-sys-color-surface-container);
+  color: var(--md-sys-color-on-surface);
+  box-shadow: var(--md-sys-elevation-level2);
+}
+.capture-bar-buttons { display: flex; align-items: center; gap: var(--space-2); }
+.capture-bar-notice {
+  margin: 0 0 var(--space-1);
+  font: var(--md-sys-typescale-body-medium-weight) var(--md-sys-typescale-body-medium-size) / var(--md-sys-typescale-body-medium-line-height) var(--md-sys-typescale-body-medium-font);
+  letter-spacing: var(--md-sys-typescale-body-medium-tracking);
+}
+/* The main action: an M3 extended FAB, as the label of the camera input. */
+.capture-button {
+  flex: 1 1 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--md-comp-extended-fab-container-height);
+  padding: 0 var(--space-2);
+  border-radius: var(--md-sys-shape-corner-large);
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+  box-shadow: var(--md-sys-elevation-level3);
+  font: var(--md-sys-typescale-label-large-weight) var(--md-sys-typescale-label-large-size) / var(--md-sys-typescale-label-large-line-height) var(--md-sys-typescale-label-large-font);
+  letter-spacing: var(--md-sys-typescale-label-large-tracking);
+  cursor: pointer;
+}
+.capture-button:active {
+  background: color-mix(in srgb, var(--md-sys-color-on-primary-container) calc(var(--md-sys-state-pressed-state-layer-opacity) * 100%), var(--md-sys-color-primary-container));
+  box-shadow: var(--md-sys-elevation-level1);
+}
+/* The inputs are hidden but take focus; the ring is drawn on the label beside them. */
+.capture-bar input:focus-visible + label {
+  outline: var(--md-sys-state-focus-indicator-thickness) solid var(--md-sys-color-secondary);
+  outline-offset: var(--md-sys-state-focus-indicator-outer-offset);
+}
+@media screen and (max-width: 44rem) {
+  /* Room for the bar, so the last card is never under it. */
+  main:has(.capture-bar) { padding-bottom: calc(var(--md-comp-extended-fab-container-height) + var(--space-3) + var(--space-2)); }
+  /* A card reached by keyboard scrolls clear of the bar too. */
+  html:has(.capture-bar) { scroll-padding-bottom: calc(var(--md-comp-extended-fab-container-height) + var(--space-3)); }
+  /* The file input's section shows nothing on a phone: no gap for it. */
+  .add-photos { margin: 0; }
+}
 
 /* Continued documents: the question on a document's row, the pages it could follow, and
    the line a joined document carries. */

@@ -4,6 +4,9 @@
 // Template-agnostic: the page says which template new photos are read as.
 // 1. "Add photos": a real <label> + <input type="file" multiple>. Several can be picked at
 //    once; they are taken one after another, in the order picked.
+// 1b. On a phone (by width, in globals.css) that input gives way to the capture bar, fixed
+//    at the bottom: "Take a photo" (the camera, directly) and "Choose photos" (the photo
+//    library). Same queue, same steps; the gentle notice shows in the bar.
 // 2. For each photo (lib/photo-copies.ts): work out its hash, ask the server whether the
 //    visitor already has it, make the three copies, upload them (the page is now kept),
 //    then ask the server to read it. Nothing to press.
@@ -372,29 +375,70 @@ export function Library({ pages, joined, templateId }: LibraryProps) {
   return (
     <>
       <section className="picker add-photos" aria-labelledby="add-photos-label">
-        <label id="add-photos-label" htmlFor="add-photos">
-          Add photos
-        </label>
-        <p id="add-photos-hint" className="picker-hint">
-          Photos or scans of handwritten pages. Pick as many as you like: each one is kept, then read for you.
-        </p>
-        <input
-          id="add-photos"
-          type="file"
-          accept="image/*"
-          multiple
-          aria-describedby="add-photos-hint"
-          onChange={handlePick}
-        />
-        {notice && (
-          <p className="picker-hint add-photos-notice" role="status">
-            {notice}
+        {/* Wider screens: the file input, as it has always been. */}
+        <div className="desktop-only">
+          <label id="add-photos-label" htmlFor="add-photos">
+            Add photos
+          </label>
+          <p id="add-photos-hint" className="picker-hint">
+            Photos or scans of handwritten pages. Pick as many as you like: each one is kept, then read for you.
           </p>
-        )}
+          <input
+            id="add-photos"
+            type="file"
+            accept="image/*"
+            multiple
+            aria-describedby="add-photos-hint"
+            onChange={handlePick}
+          />
+          {notice && (
+            <p className="picker-hint add-photos-notice" role="status">
+              {notice}
+            </p>
+          )}
+        </div>
+        {/* For both: spoken progress ("Adding 3 photos.", "All done."). */}
         <p className="visually-hidden" aria-live="polite">
           {announcement}
         </p>
       </section>
+
+      {/* Phones: the capture bar, fixed at the bottom in thumb reach (globals.css). Two real
+          file inputs, each with its label drawn as the button. Both feed the same queue as
+          "Add photos". The bar stays put, so the next photo is one tap away. */}
+      <div className="capture-bar phone-only" role="group" aria-label="Add photos">
+        {notice && (
+          <p className="capture-bar-notice" role="status">
+            {notice}
+          </p>
+        )}
+        <div className="capture-bar-buttons">
+          {/* `capture` opens the back camera directly; one photo at a time. */}
+          <input
+            id="take-photo"
+            className="visually-hidden"
+            type="file"
+            accept="image/*"
+            capture="environment"
+            onChange={handlePick}
+          />
+          <label htmlFor="take-photo" className="capture-button">
+            Take a photo
+          </label>
+          {/* The photo library: several at once. */}
+          <input
+            id="choose-photos"
+            className="visually-hidden"
+            type="file"
+            accept="image/*"
+            multiple
+            onChange={handlePick}
+          />
+          <label htmlFor="choose-photos" className="button button-tonal">
+            Choose photos
+          </label>
+        </div>
+      </div>
 
       {nothingYet && <p>Nothing here yet. Add photos of handwritten pages, and they&apos;ll be kept and read for you.</p>}
 

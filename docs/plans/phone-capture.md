@@ -249,8 +249,13 @@ photo on its way, and nothing else.
   - `documentsOf` and `styleOf` in the read page repeat `toSavedPage`. A shared helper in
     `lib/` would stop them drifting; it means touching the desktop file.
   - A joined document's originals stack in one column if the read view is printed.
-  - The read view shows the full print copy of the original (up to 3300px). The 1600px
-    copy kept for reading would be lighter on a phone; the image route does not serve it yet.
+- From the review of change B (the capture bar):
+  - A notice long enough to wrap makes the bar taller than the room left for it, so the
+    last card is partly covered until the next pick clears the notice.
+  - "Choose photos" is 2.5rem tall, under the 48px touch size. For change C, with the
+    other touch targets.
+  - On a phone, screen readers meet the name "Add photos" twice: the now-empty section
+    and the bar.
 - The held tap covers links, not "Sign out" (a button) or the browser's back button.
 - No icon on the camera button: words only, as everywhere in the app.
 - Reading with no page open at all still waits for Queues (as noted in `library.tsx`).
@@ -270,4 +275,16 @@ photo on its way, and nothing else.
   Reviewed: minor, no blockers. Fixed from it: an empty heading no longer leaves a gap;
   the phone/desktop rule works in older Safari. The rest is in Later.
 - Raw values in change A: 1px and 3px border widths on the paper, as the print rules use.
-- Next: change B, once Roger has committed change A and says go.
+- Change A committed (514f3ca); Roger tested the read view on his phone.
+- Asked by Roger with "go with B" (2026-12-31), its own small change, not yet committed:
+  the image route takes `?size=read` and sends the 1600px copy kept for reading
+  (owner-checked like the rest; the original when a page has no such copy), and the read
+  view uses it. Files: `app/api/library/pages/[id]/image/route.ts`,
+  `app/recipes/[id]/read/page.tsx`. Reviewed: clean.
+- Change B is done, not yet committed: the capture bar in `app/recipes/library.tsx`, its
+  token and rules in `globals.css`. typecheck, test and build passed. Not seen in a
+  browser or on a phone: checks 2, 3b and 7 are Roger's to run. Reviewed: minor, no
+  blockers; one point fixed (a card reached by keyboard scrolls clear of the bar), the
+  rest in Later.
+- Raw value in change B: `z-index: 2` on the bar (no token for stacking).
+- Next: change C, once Roger has committed these and says go.

@@ -1,6 +1,9 @@
 // The original image of a saved page, for its owner only. This route is the only way an
-// image leaves private storage. `?size=thumb` sends the page's thumbnail instead (the
-// original, for a page saved before thumbnails were made).
+// image leaves private storage. `?size=thumb` sends the page's thumbnail instead, and
+// `?size=read` the smaller copy kept for reading (lib/pages.ts: the model copy), which is
+// plenty for a phone screen. A page saved before those copies were made sends the original.
+// The size only picks which of this owner's own copies is sent: every step below is the
+// same for all three.
 // 1. Not signed in, or an id that is not a uuid: 404.
 // 2. Look the page up by id AND owner. No row: 404, the same answer as for a page that
 //    does not exist, so ids cannot be probed.
@@ -31,11 +34,17 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   const sql = getDb();
   if (!sql) return fail(503, "The library is unavailable right now. Please try again later.");
 
-  type Row = { image_key: string; image_type: string; image_hash: string; thumb_key: string | null };
+  type Row = {
+    image_key: string;
+    image_type: string;
+    image_hash: string;
+    thumb_key: string | null;
+    model_key: string | null;
+  };
   let page: Row | undefined;
   try {
     [page] = await sql<Row[]>`
-      select image_key, image_type, image_hash, thumb_key
+      select image_key, image_type, image_hash, thumb_key, model_key
       from pages
       where id = ${id} and owner = ${session.emailId}
     `;
@@ -45,9 +54,15 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   }
   if (!page) return notFound();
 
-  // A thumbnail is always a JPEG (the browser made it; the keep route checked its bytes).
-  const thumbnail = new URL(request.url).searchParams.get("size") === "thumb" && page.thumb_key !== null;
-  const type = thumbnail
+  // A smaller copy is always a JPEG (the browser made it; the keep route checked its bytes).
+  const size = new URL(request.url).searchParams.get("size");
+  const copy =
+    size === "thumb" && page.thumb_key !== null
+      ? { key: page.thumb_key, tag: "-thumb" }
+      : size === "read" && page.model_key !== null
+        ? { key: page.model_key, tag: "-read" }
+        : null;
+  const type = copy
     ? "image/jpeg"
     : (ACCEPTED_PAGE_TYPES as readonly string[]).includes(page.image_type)
       ? (page.image_type as PageType)
@@ -56,7 +71,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 
   // `private`: only this visitor's browser may keep it. `no-cache`: it asks again each
   // time, so the owner check above always runs; the ETag makes that a cheap 304.
-  const etag = thumbnail ? `"${page.image_hash}-thumb"` : `"${page.image_hash}"`;
+  const etag = `"${page.image_hash}${copy?.tag ?? ""}"`;
   const headers = {
     "Cache-Control": "private, no-cache",
     ETag: etag,
@@ -66,7 +81,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     return new Response(null, { status: 304, headers });
   }
 
-  const bytes = await getOriginal(thumbnail && page.thumb_key ? page.thumb_key : page.image_key);
+  const bytes = await getOriginal(copy?.key ?? page.image_key);
   if (!bytes) return notFound();
 
   return new Response(bytes as Uint8Array<ArrayBuffer>, {

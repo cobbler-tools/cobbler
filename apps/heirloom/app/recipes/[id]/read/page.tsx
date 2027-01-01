@@ -41,8 +41,9 @@ function styleOf(page: SavedPageData): KeepsakeStyleId {
   return KEEPSAKE_STYLES.find((candidate) => candidate.id === page.layout)?.id ?? DEFAULT_KEEPSAKE_STYLE;
 }
 
+// The smaller copy kept for reading (1600px), not the print copy: lighter on a phone.
 const imageOf = (page: SavedPageData) => ({
-  url: `/api/library/pages/${page.pageId}/image`,
+  url: `/api/library/pages/${page.pageId}/image?size=read`,
   name: page.imageName || "saved page",
 });
 
