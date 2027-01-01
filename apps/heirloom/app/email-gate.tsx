@@ -15,7 +15,8 @@ async function postJson(url: string, body: Record<string, string>): Promise<Resp
   return fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 }
 
-export function EmailGate({ onSignedIn }: { onSignedIn: () => void }) {
+// `noun` is what signing in lets the visitor keep, in the template's words: "recipes".
+export function EmailGate({ noun, onSignedIn }: { noun: string; onSignedIn: () => void }) {
   const emailRef = useRef<HTMLInputElement>(null);
   const codeRef = useRef<HTMLInputElement>(null);
   const [step, setStep] = useState<"email" | "code">("email");
@@ -93,7 +94,7 @@ export function EmailGate({ onSignedIn }: { onSignedIn: () => void }) {
 
   return (
     <section className="gate" aria-labelledby="gate-heading">
-      <h3 id="gate-heading">Sign in to transcribe</h3>
+      <h3 id="gate-heading">Sign in to keep your {noun}</h3>
 
       {step === "email" ? (
         <form

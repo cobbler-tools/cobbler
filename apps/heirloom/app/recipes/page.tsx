@@ -31,7 +31,7 @@ import {
 import { listSavedPages, type SavedPageCard } from "../../lib/library";
 import { fromSavedFields } from "../../lib/review";
 import { getSession } from "../../lib/session";
-import { getTemplate, templates } from "../../lib/templates";
+import { getTemplate, keptNoun, templates } from "../../lib/templates";
 import { Library, type JoinedDocument, type LibraryPage } from "./library";
 import { SignIn } from "./sign-in";
 import { SignOut } from "./sign-out";
@@ -160,7 +160,7 @@ export default async function Recipes() {
       {!session && (
         <section className="picker">
           <p>Sign in with your email to see the recipes you have saved.</p>
-          <SignIn />
+          <SignIn noun={keptNoun} />
         </section>
       )}
 

@@ -4,7 +4,7 @@
 import { useRouter } from "next/navigation";
 import { EmailGate } from "../email-gate";
 
-export function SignIn() {
+export function SignIn({ noun }: { noun: string }) {
   const router = useRouter();
-  return <EmailGate onSignedIn={() => router.refresh()} />;
+  return <EmailGate noun={noun} onSignedIn={() => router.refresh()} />;
 }

@@ -4,6 +4,7 @@
 //    page is read again on the server, which takes step 1.
 import { redirect } from "next/navigation";
 import { getSession } from "../lib/session";
+import { keptNoun } from "../lib/templates";
 import { SignIn } from "./recipes/sign-in";
 
 export default async function Home() {
@@ -23,7 +24,7 @@ export default async function Home() {
       </ol>
 
       <section className="picker">
-        <SignIn />
+        <SignIn noun={keptNoun} />
       </section>
     </main>
   );

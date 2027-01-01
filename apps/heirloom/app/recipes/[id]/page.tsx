@@ -12,6 +12,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { isUuid, loadJoinedDocument, loadRecipePage } from "../../../lib/library";
 import { getSession } from "../../../lib/session";
+import { keptNoun } from "../../../lib/templates";
 import { SignIn } from "../sign-in";
 import { JoinedKeepsake } from "./joined-keepsake";
 import { SavedKeepsake } from "./saved-keepsake";
@@ -26,7 +27,7 @@ export default async function Recipe({ params }: { params: Promise<{ id: string 
         <h1>Heirloom</h1>
         <section className="picker">
           <p>Sign in with your email to open this recipe.</p>
-          <SignIn />
+          <SignIn noun={keptNoun} />
         </section>
       </main>
     );
