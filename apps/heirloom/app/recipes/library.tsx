@@ -4,20 +4,35 @@
 // Template-agnostic: the page says which template new photos are read as.
 // 1. "Add photos": a real <label> + <input type="file" multiple>. Several can be picked at
 //    once; they are taken one after another, in the order picked.
+// 1b. On a phone (by width, in globals.css) that input gives way to the capture bar, fixed
+//    at the bottom: "Take a photo" (the camera, directly) and "Choose photos" (the photo
+//    library). Same queue, same steps; the gentle notice shows in the bar.
+// 1c. On a phone the cards are for collecting, not curating: delete, the join question and
+//    "Separate them" are left to wider screens (.desktop-only), a title or picture opens
+//    the read view (app/recipes/[id]/read) and a read page says "Ready". Each title is two
+//    links, one shown per side; the ids that take focus stay on the wider screen's link.
+// 1d. A photo on its way shows its own picture as soon as its copies are made (the
+//    thumbnail copy, through an object URL that is given back when its card goes).
 // 2. For each photo (lib/photo-copies.ts): work out its hash, ask the server whether the
-//    visitor already has it, make the three copies, upload them (the page is now kept),
-//    then ask the server to read it. Nothing to press.
+//    visitor already has it, make the three copies, upload them (the page is now kept).
+//    The server then has it read in the background and this tab only watches; where the
+//    server has no queue (local development) this tab asks for the read. Nothing to press.
 // 3. A photo this browser can't open is skipped with a gentle line; one already kept offers
 //    "Open it" or "Add it again". Neither holds up the rest.
 // 4. Cards: photos still on their way sit on top; below them every kept page, newest first,
 //    with where it stands (waiting, reading, needs a look) or, once read, its recipes.
+// 4b. A page that turned out to be of another kind (a letter, a snapshot) is kept and says
+//    so gently, with "Remove" offered. It is not read again.
 // 5. The list follows along: this tab re-reads it after each step, and while any page is
-//    being read somewhere else (another tab or device) it looks again every few seconds.
-// 6. If the day's reading runs out, the rest of the pick is still uploaded and waits, and a
-//    gentle line says so. The server is not asked to read again during that run.
-// 7. Later: once each time this page is opened, pages still waiting are read one after
-//    another, oldest first, stopping at the first "not yet". Nothing is sent for that: the
-//    server reads the copy it kept. Reading with no page open at all comes with Queues.
+//    being read or waiting its turn it looks again every few seconds, for a few minutes.
+// 6. If the day's reading runs out, photos are still uploaded and wait, and a gentle line
+//    says so: the server works that out when it lists the pages (`readingUsedUp`), or
+//    answers it when this tab asked for the read itself.
+// 7. Fallback: a page still waiting long after it was kept (the server says which:
+//    `waitingLong`) was missed by the background reader. This tab then asks for its read,
+//    once per page each time this page is opened, oldest first, stopping at the first
+//    "not yet" (not at all when the day's reading is used up). Nothing is sent for that:
+//    the server reads the copy it kept.
 // 8. Warn before the tab is closed while photos are still on their way. Not while pages
 //    are only being read: nothing in this tab would be lost.
 // 9. Continued documents: a document that looks like the rest of another carries a gentle
@@ -30,7 +45,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Fragment, useEffect, useRef, useState } from "react";
 import type { PageStatus } from "../../lib/library";
+import { READING_USED_UP_WORDS } from "../../lib/limits";
+import type { PageLook } from "../../lib/pages";
 import { hashFile, makeCopies } from "../../lib/photo-copies";
+import { readAnchor } from "../../lib/read-anchor";
 import { useLeaveWarning } from "../use-auto-save";
 import { Continuation, JoinedControls } from "./continuation";
 import { DeleteRecipe } from "./delete-recipe";
@@ -41,6 +59,8 @@ export type LibraryPage = {
   pageId: string;
   savedAt: string; // ISO date
   status: PageStatus;
+  looksLike: PageLook | null; // for a page set aside: what the read said it looks like
+  waitingLong: boolean; // waiting, and kept long enough ago that this tab asks for its read
   recipes: LibraryDocument[]; // its documents that are not part of a joined document
   // Every document on it is part of a joined document: it is shown on that document's
   // card, not on one of its own.
@@ -84,14 +104,31 @@ type Item = {
   message?: string; // for "not-kept": the server's own words
   duplicate?: Duplicate;
   pageId?: string; // once kept, until the list shows it
+  thumbUrl?: string; // an object URL for its thumbnail copy, once its copies are made
 };
 
 type Job = { kind: "photo"; key: string; copy: boolean } | { kind: "read"; pageId: string };
 
 const HEADING_ID = "recipes-heading";
 const WATCH_EVERY_MS = 5000;
+// Watching stops when nothing in the list has changed for this long. It is longer than the
+// server's long wait (WAITING_LONG in lib/library.ts, 5 minutes), so a page the background
+// reader missed is seen to be waiting long, and read, during the same visit.
+const WATCH_FOR_MS = 7 * 60 * 1000;
 
-const STATUS_WORDS: Record<Exclude<PageStatus, "ready">, string> = {
+// A page set aside: read, and found to be of a kind Heirloom does not read yet, or not a
+// written page at all. It is kept either way. These are the core's words, not a template's:
+// they name the kinds a page can look like (lib/pages.ts).
+const LOOKS_WORDS: Record<PageLook, string> = {
+  letter: "This looks like a letter. It's kept safe; Heirloom will read letters soon.",
+  journal: "This looks like a journal page. It's kept safe.",
+  list: "This looks like a list. It's kept safe.",
+  photo: "This looks like a photograph. It's kept safe.",
+  screen: "This doesn't look like a family page.",
+  other: "Heirloom isn't sure what kind of page this is. It's kept safe.",
+};
+
+const STATUS_WORDS: Record<Exclude<PageStatus, "ready" | "set_aside">, string> = {
   waiting: "Waiting to be read",
   reading: "Reading…",
   needs_look: "Needs a look",
@@ -123,9 +160,34 @@ function readDuplicate(value: unknown): Duplicate | null {
   return { pageId, recipeId: typeof recipeId === "string" ? recipeId : null };
 }
 
-type LibraryProps = { pages: LibraryPage[]; joined: JoinedDocument[]; templateId: string };
+// The read view of a document, at its own place on a page that holds several.
+function readHref(documentId: string): string {
+  return `/recipes/${documentId}/read#${readAnchor(documentId)}`;
+}
 
-export function Library({ pages, joined, templateId }: LibraryProps) {
+// A kept page's small picture. The route checks the owner, so next/image (which fetches
+// without the cookie) can't be used.
+function PageThumb({ pageId, className }: { pageId: string; className?: string }) {
+  return (
+    <img
+      className={className ? `page-card-thumb ${className}` : "page-card-thumb"}
+      src={`/api/library/pages/${pageId}/image?size=thumb`}
+      alt=""
+      loading="lazy"
+      decoding="async"
+    />
+  );
+}
+
+type LibraryProps = {
+  pages: LibraryPage[];
+  joined: JoinedDocument[];
+  templateId: string;
+  // Pages are waiting and today's reading is used up (worked out by the server, page.tsx).
+  readingUsedUp: boolean;
+};
+
+export function Library({ pages, joined, templateId, readingUsedUp }: LibraryProps) {
   const router = useRouter();
 
   const [items, setItems] = useState<Item[]>([]);
@@ -133,6 +195,10 @@ export function Library({ pages, joined, templateId }: LibraryProps) {
   const [working, setWorking] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState("");
+
+  // What the notice says: this tab's own line, or else the day's line when the server
+  // found pages waiting with no reading left today.
+  const shownNotice = notice ?? (readingUsedUp ? READING_USED_UP_WORDS : null);
 
   // The join just made in this tab: which part was joined, onto which document. The row
   // that asked is gone once the list is read again, so it is remembered here. It only
@@ -161,12 +227,28 @@ export function Library({ pages, joined, templateId }: LibraryProps) {
   const picks = useRef(0);
   const batches = useRef(new Map<number, string>()); // pick → the server's batch id
   const readingPaused = useRef(false); // the day's reading ran out during this run
-  const pickedUp = useRef(false); // waiting pages have had their one try for this visit
+  const readInBackground = useRef(false); // a photo of this run was handed to the background reader
+  const pickedUp = useRef(new Set<string>()); // long-waiting pages that had their one try this visit
 
   function update(next: Item[]) {
+    // A picture whose card is gone (or has a newer picture) gives its memory back.
+    const shown = new Set(next.map((item) => item.thumbUrl));
+    for (const item of itemsRef.current) {
+      if (item.thumbUrl && !shown.has(item.thumbUrl)) URL.revokeObjectURL(item.thumbUrl);
+    }
     itemsRef.current = next;
     setItems(next);
   }
+  // And all of them when the page is left. A photo still being got ready then makes no
+  // picture: there would be no card to show it and nothing to give it back.
+  const left = useRef(false);
+  useEffect(() => {
+    left.current = false;
+    return () => {
+      left.current = true;
+      for (const item of itemsRef.current) if (item.thumbUrl) URL.revokeObjectURL(item.thumbUrl);
+    };
+  }, []);
   function patch(key: string, change: Partial<Item>) {
     update(itemsRef.current.map((item) => (item.key === key ? { ...item, ...change } : item)));
   }
@@ -181,13 +263,26 @@ export function Library({ pages, joined, templateId }: LibraryProps) {
     if (next.length !== itemsRef.current.length) update(next);
   }, [pages]);
 
-  // Follow pages being read somewhere else, and catch up when the tab is looked at again.
-  const readingElsewhere = !working && pages.some((page) => page.status === "reading");
+  // Pages are read in the background (or in another tab): follow them by asking for the
+  // list again every few seconds while a page is being read, or is waiting and could still
+  // be read today. `standing` is where every page stands; each time it changes the watch
+  // starts over, and after WATCH_FOR_MS without a change it stops by itself.
+  const standing = pages.map((page) => `${page.pageId}:${page.status}`).join(" ");
+  const readingElsewhere =
+    !working &&
+    pages.some((page) => page.status === "reading" || (page.status === "waiting" && !readingUsedUp));
   useEffect(() => {
     if (!readingElsewhere) return;
-    const timer = window.setInterval(() => router.refresh(), WATCH_EVERY_MS);
-    return () => window.clearInterval(timer);
-  }, [readingElsewhere, router]);
+    // Not while the tab is hidden: coming back to it catches up (below).
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") router.refresh();
+    }, WATCH_EVERY_MS);
+    const enough = window.setTimeout(() => window.clearInterval(timer), WATCH_FOR_MS);
+    return () => {
+      window.clearInterval(timer);
+      window.clearTimeout(enough);
+    };
+  }, [readingElsewhere, standing, router]);
   useEffect(() => {
     const catchUp = () => {
       if (document.visibilityState === "visible" && !running.current) router.refresh();
@@ -196,17 +291,25 @@ export function Library({ pages, joined, templateId }: LibraryProps) {
     return () => document.removeEventListener("visibilitychange", catchUp);
   }, [router]);
 
-  // Pages still waiting from an earlier visit get one try now, oldest first (the list is
-  // newest first). Once per visit: if the answer is "not yet", it is left for the next one.
+  // The fallback: pages the background reader missed (`waitingLong`) get one try each per
+  // visit, oldest first (the list is newest first). If the answer is "not yet", the page is
+  // left for the next visit. Looked at each time the list is read again, so a page that
+  // turns long-waiting while this page is open is read then.
+  const longWaiting = pages
+    .filter((page) => page.waitingLong)
+    .map((page) => page.pageId)
+    .reverse()
+    .join(" ");
   useEffect(() => {
-    if (pickedUp.current) return;
-    pickedUp.current = true;
-    const waiting = pages.filter((page) => page.status === "waiting").map((page) => page.pageId).reverse();
-    if (waiting.length === 0 || running.current) return;
-    jobs.current.push(...waiting.map((pageId): Job => ({ kind: "read", pageId })));
+    // Not when the day's reading is used up: every try would only be told "not yet".
+    if (!longWaiting || readingUsedUp) return;
+    const fresh = longWaiting.split(" ").filter((pageId) => !pickedUp.current.has(pageId));
+    if (fresh.length === 0) return;
+    for (const pageId of fresh) pickedUp.current.add(pageId);
+    jobs.current.push(...fresh.map((pageId): Job => ({ kind: "read", pageId })));
     void run();
-    // Only when the page is first shown: `pickedUp` makes any later call do nothing.
-  }, []);
+    // `run` is the same work loop on every render; only the list and the day's line matter.
+  }, [longWaiting, readingUsedUp]);
 
   useLeaveWarning(items.some((item) => item.state === "queued" || item.state === "preparing" || item.state === "uploading"));
 
@@ -275,7 +378,7 @@ export function Library({ pages, joined, templateId }: LibraryProps) {
       return;
     }
 
-    patch(item.key, { state: "uploading" });
+    patch(item.key, { state: "uploading", thumbUrl: left.current ? undefined : URL.createObjectURL(copies.thumbnail) });
     const form = new FormData();
     form.append("print", copies.print, "print.jpg");
     form.append("thumb", copies.thumbnail, "thumb.jpg");
@@ -319,7 +422,10 @@ export function Library({ pages, joined, templateId }: LibraryProps) {
     if (typeof body.batchId === "string") batches.current.set(item.pick, body.batchId);
     patch(item.key, { state: "kept", pageId: body.pageId });
     router.refresh();
-    if (!readingPaused.current) await readPage(body.pageId);
+    // "queued": the server reads it in the background, and this tab only watches. Anything
+    // else (no queue on this server, or an older server): ask for the read, as before.
+    if (body.reading === "queued") readInBackground.current = true;
+    else if (!readingPaused.current) await readPage(body.pageId);
   }
 
   // One thing at a time, in order, until the list is empty.
@@ -336,7 +442,10 @@ export function Library({ pages, joined, templateId }: LibraryProps) {
       running.current = false;
       readingPaused.current = false;
       setWorking(false);
-      setAnnouncement("All done.");
+      // Photos handed to the background reader may not be read yet, so this only speaks
+      // of the adding. Each card says where its page stands.
+      setAnnouncement(readInBackground.current ? "Done adding photos." : "All done.");
+      readInBackground.current = false;
       router.refresh();
     }
   }
@@ -372,29 +481,70 @@ export function Library({ pages, joined, templateId }: LibraryProps) {
   return (
     <>
       <section className="picker add-photos" aria-labelledby="add-photos-label">
-        <label id="add-photos-label" htmlFor="add-photos">
-          Add photos
-        </label>
-        <p id="add-photos-hint" className="picker-hint">
-          Photos or scans of handwritten pages. Pick as many as you like: each one is kept, then read for you.
-        </p>
-        <input
-          id="add-photos"
-          type="file"
-          accept="image/*"
-          multiple
-          aria-describedby="add-photos-hint"
-          onChange={handlePick}
-        />
-        {notice && (
-          <p className="picker-hint add-photos-notice" role="status">
-            {notice}
+        {/* Wider screens: the file input, as it has always been. */}
+        <div className="desktop-only">
+          <label id="add-photos-label" htmlFor="add-photos">
+            Add photos
+          </label>
+          <p id="add-photos-hint" className="picker-hint">
+            Photos or scans of handwritten pages. Pick as many as you like: each one is kept, then read for you.
           </p>
-        )}
+          <input
+            id="add-photos"
+            type="file"
+            accept="image/*"
+            multiple
+            aria-describedby="add-photos-hint"
+            onChange={handlePick}
+          />
+          {shownNotice && (
+            <p className="picker-hint add-photos-notice" role="status">
+              {shownNotice}
+            </p>
+          )}
+        </div>
+        {/* For both: spoken progress ("Adding 3 photos.", "All done."). */}
         <p className="visually-hidden" aria-live="polite">
           {announcement}
         </p>
       </section>
+
+      {/* Phones: the capture bar, fixed at the bottom in thumb reach (globals.css). Two real
+          file inputs, each with its label drawn as the button. Both feed the same queue as
+          "Add photos". The bar stays put, so the next photo is one tap away. */}
+      <div className="capture-bar phone-only" role="group" aria-label="Add photos">
+        {shownNotice && (
+          <p className="capture-bar-notice" role="status">
+            {shownNotice}
+          </p>
+        )}
+        <div className="capture-bar-buttons">
+          {/* `capture` opens the back camera directly; one photo at a time. */}
+          <input
+            id="take-photo"
+            className="visually-hidden"
+            type="file"
+            accept="image/*"
+            capture="environment"
+            onChange={handlePick}
+          />
+          <label htmlFor="take-photo" className="capture-button">
+            Take a photo
+          </label>
+          {/* The photo library: several at once. */}
+          <input
+            id="choose-photos"
+            className="visually-hidden"
+            type="file"
+            accept="image/*"
+            multiple
+            onChange={handlePick}
+          />
+          <label htmlFor="choose-photos" className="button button-tonal">
+            Choose photos
+          </label>
+        </div>
+      </div>
 
       {nothingYet && <p>Nothing here yet. Add photos of handwritten pages, and they&apos;ll be kept and read for you.</p>}
 
@@ -403,9 +553,15 @@ export function Library({ pages, joined, templateId }: LibraryProps) {
           {items.map((item) => (
             <li key={item.key}>
               <article className="page-card">
-                <div className="page-card-thumb page-card-thumb-empty" aria-hidden="true" />
+                {item.thumbUrl ? (
+                  // Decorative: the words beside it say where the photo stands.
+                  <img className="page-card-thumb" src={item.thumbUrl} alt="" decoding="async" />
+                ) : (
+                  <div className="page-card-thumb page-card-thumb-empty" aria-hidden="true" />
+                )}
                 <div className="page-card-body">
-                  <p className="page-card-name">{item.file.name}</p>
+                  {/* A phone's camera names every photo alike, so the name is left to wider screens. */}
+                  <p className="page-card-name desktop-only">{item.file.name}</p>
                   <p className="page-card-status">{item.message ?? ITEM_WORDS[item.state]}</p>
                   {(item.state === "duplicate" || item.state === "skipped" || item.state === "not-kept") && (
                     <div className="picker-actions">
@@ -444,34 +600,44 @@ export function Library({ pages, joined, templateId }: LibraryProps) {
                   <li key={made.firstId}>
                     <article className="page-card">
                       {/* Decorative: the title beside them says what the pages are. */}
-                      <div className="page-card-thumbs">
+                      <div className="page-card-thumbs desktop-only">
                         {made.pageIds.map((pageId) => (
-                          <img
-                            key={pageId}
-                            className="page-card-thumb"
-                            src={`/api/library/pages/${pageId}/image?size=thumb`}
-                            alt=""
-                            loading="lazy"
-                            decoding="async"
-                          />
+                          <PageThumb key={pageId} pageId={pageId} />
                         ))}
                       </div>
+                      {/* On a phone the pictures open the read view. For touch only: the title
+                          link beside them is the one keyboards and screen readers use. */}
+                      <Link
+                        className="page-card-thumbs phone-only"
+                        href={`/recipes/${made.firstId}/read`}
+                        aria-hidden="true"
+                        tabIndex={-1}
+                      >
+                        {made.pageIds.map((pageId) => (
+                          <PageThumb key={pageId} pageId={pageId} />
+                        ))}
+                      </Link>
                       <div className="page-card-body">
                         <p className="picker-hint">
                           Saved <LocalDate iso={made.savedAt} />
                         </p>
                         <p className="page-card-name">
-                          <Link id={`joined-${made.firstId}`} href={`/recipes/${made.firstId}`}>
+                          <Link className="desktop-only" id={`joined-${made.firstId}`} href={`/recipes/${made.firstId}`}>
+                            {made.title}
+                          </Link>
+                          <Link className="phone-only" href={`/recipes/${made.firstId}/read`}>
                             {made.title}
                           </Link>
                         </p>
                         <p className="page-card-status">{made.pageIds.length} pages</p>
-                        <JoinedControls
-                          joined={made}
-                          undoId={justJoined?.firstId === made.firstId ? justJoined.restId : null}
-                          focusAfter={HEADING_ID}
-                          announce={setAnnouncement}
-                        />
+                        <div className="curate-tools desktop-only">
+                          <JoinedControls
+                            joined={made}
+                            undoId={justJoined?.firstId === made.firstId ? justJoined.restId : null}
+                            focusAfter={HEADING_ID}
+                            announce={setAnnouncement}
+                          />
+                        </div>
                       </div>
                     </article>
                   </li>
@@ -479,20 +645,44 @@ export function Library({ pages, joined, templateId }: LibraryProps) {
               {!page.onlyParts && (
               <li>
                 <article className="page-card">
-                  {/* Decorative: the words beside it say what the page is. The route checks the
-                      owner, so next/image (which fetches without the cookie) can't be used. */}
-                  <img
-                    className="page-card-thumb"
-                    src={`/api/library/pages/${page.pageId}/image?size=thumb`}
-                    alt=""
-                    loading="lazy"
-                    decoding="async"
-                  />
+                  {/* Decorative: the words beside it say what the page is. On a phone, once the
+                      page is read, the picture opens the read view at its first document: for
+                      touch only, as the title links are what keyboards and screen readers use. */}
+                  {page.recipes.length > 0 ? (
+                    <>
+                      <PageThumb pageId={page.pageId} className="desktop-only" />
+                      <Link
+                        className="page-card-thumb-link phone-only"
+                        href={readHref(page.recipes[0].id)}
+                        aria-hidden="true"
+                        tabIndex={-1}
+                      >
+                        <PageThumb pageId={page.pageId} />
+                      </Link>
+                    </>
+                  ) : (
+                    <PageThumb pageId={page.pageId} />
+                  )}
                   <div className="page-card-body">
                     <p className="picker-hint">
                       Saved <LocalDate iso={page.savedAt} />
                     </p>
-                    {status !== "ready" && <p className="page-card-status">{STATUS_WORDS[status]}</p>}
+                    {status !== "ready" && status !== "set_aside" && (
+                      <p className="page-card-status">{STATUS_WORDS[status]}</p>
+                    )}
+                    {/* Set aside: said gently, with Remove offered and nothing pushed. No
+                        "Try reading again": it was read, and would read the same. */}
+                    {status === "set_aside" && (
+                      <>
+                        <p className="picker-hint">{LOOKS_WORDS[page.looksLike ?? "other"]}</p>
+                        <div className="picker-actions">
+                          <RemovePage pageId={page.pageId} focusAfter={HEADING_ID} />
+                        </div>
+                      </>
+                    )}
+                    {status === "ready" && page.recipes.length > 0 && (
+                      <p className="page-card-status phone-only">Ready</p>
+                    )}
                     {(status === "waiting" || status === "needs_look") && (
                       <div className="picker-actions">
                         {status === "needs_look" && (
@@ -507,21 +697,26 @@ export function Library({ pages, joined, templateId }: LibraryProps) {
                       <ol>
                         {page.recipes.map((recipe) => (
                           <li key={recipe.id}>
-                            <Link id={`document-${recipe.id}`} href={`/recipes/${recipe.id}`}>
+                            <Link className="desktop-only" id={`document-${recipe.id}`} href={`/recipes/${recipe.id}`}>
                               {recipe.name}
                             </Link>
-                            <DeleteRecipe
-                              recipeId={recipe.id}
-                              name={recipe.name}
-                              noun={recipe.noun}
-                              lastOnPage={page.documents === 1}
-                              focusAfter={HEADING_ID}
-                            />
-                            <Continuation
-                              document={recipe}
-                              focusAfter={`document-${recipe.id}`}
-                              onJoined={(firstId) => setLastJoin({ restId: recipe.id, firstId })}
-                            />
+                            <Link className="phone-only" href={readHref(recipe.id)}>
+                              {recipe.name}
+                            </Link>
+                            <div className="curate-tools desktop-only">
+                              <DeleteRecipe
+                                recipeId={recipe.id}
+                                name={recipe.name}
+                                noun={recipe.noun}
+                                lastOnPage={page.documents === 1}
+                                focusAfter={HEADING_ID}
+                              />
+                              <Continuation
+                                document={recipe}
+                                focusAfter={`document-${recipe.id}`}
+                                onJoined={(firstId) => setLastJoin({ restId: recipe.id, firstId })}
+                              />
+                            </div>
                           </li>
                         ))}
                       </ol>

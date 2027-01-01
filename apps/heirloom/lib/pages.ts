@@ -17,6 +17,17 @@ export function sniffPageType(bytes: Uint8Array): PageType | null {
   return null;
 }
 
+// What a page can look like when it holds no document of the kind it was read as. The model
+// picks one (lib/transcribe.ts); it is kept on the page (pages.looks_like) and the list says
+// it gently. A kind that has its own template is never offered for that template's pages.
+export const PAGE_LOOKS = ["letter", "journal", "list", "photo", "screen", "other"] as const;
+export type PageLook = (typeof PAGE_LOOKS)[number];
+
+// A stored or answered value, checked; null if it is not one of the kinds above.
+export function asPageLook(value: unknown): PageLook | null {
+  return typeof value === "string" && (PAGE_LOOKS as readonly string[]).includes(value) ? (value as PageLook) : null;
+}
+
 // Library first: the browser makes three JPEG copies of each photo before upload, so the
 // visitor never has to think about sizes. Long side in pixels (a photo is never enlarged)
 // and JPEG quality from 0 to 1.

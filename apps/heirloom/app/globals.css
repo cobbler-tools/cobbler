@@ -149,6 +149,7 @@
   --md-comp-filled-button-container-height: 2.5rem;
   --md-comp-outlined-text-field-container-height: 3.5rem;
   --md-comp-assist-chip-container-height: 2rem;
+  --md-comp-extended-fab-container-height: 3.5rem;
 }
 
 * { box-sizing: border-box; }
@@ -404,6 +405,41 @@ h3:not(.keepsake *) {
 .gate .text-field { flex: 1 1 14rem; max-width: 24rem; }
 .gate .text-field.gate-code { flex: 0 1 9rem; letter-spacing: 0.25em; }
 
+/* Phone or desktop, by width alone (no script, so nothing flickers on load). "Phone" is
+   the narrow breakpoint the keepsake already uses. Hidden this way, a control is also out
+   of the tab order and unseen by screen readers. Print is never "phone". */
+@media screen and (max-width: 44rem) {
+  .desktop-only { display: none !important; }
+}
+@media print, not all and (max-width: 44rem) {
+  .phone-only { display: none !important; }
+}
+
+/* The read view (app/read-view.tsx): a kept page to read, not edit. On the keepsake's
+   paper, so it takes the keepsake rules; these are the few of its own. */
+.keepsake-read .keepsake-original img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+  border: 1px solid var(--keepsake-muted);
+  border-radius: var(--keepsake-radius);
+}
+.keepsake-read .keepsake-original img + img { margin-top: var(--space-2); }
+.keepsake-read .read-text { white-space: pre-wrap; }
+/* Several documents on one page: the double rule the printed keepsake puts between them. */
+.keepsake-read .keepsake-document ~ .keepsake-document {
+  margin-top: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 3px double var(--keepsake-accent);
+}
+/* A link lands on its document with a little room above. */
+.keepsake-read .keepsake-document { scroll-margin-top: var(--space-2); }
+.keepsake-read [data-empty="true"] { display: none; }
+/* A heading with nothing in it (cleared by the visitor, or a title never written). */
+.keepsake-read :is(h3, h4, h5):empty { display: none; }
+.read-view-note { margin: var(--space-2) 0 0; color: var(--md-sys-color-on-surface-variant); }
+
 /* Room for the sidebar and the page, only while a keepsake is open */
 main:has(.keepsake) { max-width: 84rem; }
 
@@ -598,6 +634,72 @@ h1:focus-visible,
 .add-photos { margin: 0 0 var(--space-3); }
 .add-photos-notice { margin: var(--space-1) 0 0; }
 .page-card .picker-error { font-size: var(--md-sys-typescale-body-small-size); }
+
+/* Curating (delete, the join question, "Separate them") is for wider screens: these sit
+   in a wrapper that takes no part in the layout there, and .desktop-only hides on a phone. */
+.curate-tools { display: contents; }
+/* On a phone: the picture opens the read view, and everything to tap is finger-sized
+   (3rem: M3's 48dp touch target, which has no token). */
+.page-card-thumb-link { flex: 0 0 6rem; display: block; }
+.page-card-thumb-link .page-card-thumb { display: block; }
+@media screen and (max-width: 44rem) {
+  .page-card .button,
+  .capture-bar .button { min-height: 3rem; }
+  .page-card a.phone-only { display: inline-flex; align-items: center; min-height: 3rem; }
+  .page-card a.page-card-thumbs.phone-only { display: flex; min-height: 0; }
+  .page-card a.page-card-thumb-link.phone-only { display: block; min-height: 0; }
+}
+
+/* Capture bar: on a phone, the way to add photos, fixed at the bottom in thumb reach.
+   Shown by .phone-only, so these rules never reach a wider screen. */
+.capture-bar {
+  position: fixed;
+  inset: auto 0 0 0;
+  z-index: 2; /* above the cards that scroll under it */
+  padding: var(--space-1) var(--space-2) calc(var(--space-1) + env(safe-area-inset-bottom, 0px));
+  background: var(--md-sys-color-surface-container);
+  color: var(--md-sys-color-on-surface);
+  box-shadow: var(--md-sys-elevation-level2);
+}
+.capture-bar-buttons { display: flex; align-items: center; gap: var(--space-2); }
+.capture-bar-notice {
+  margin: 0 0 var(--space-1);
+  font: var(--md-sys-typescale-body-medium-weight) var(--md-sys-typescale-body-medium-size) / var(--md-sys-typescale-body-medium-line-height) var(--md-sys-typescale-body-medium-font);
+  letter-spacing: var(--md-sys-typescale-body-medium-tracking);
+}
+/* The main action: an M3 extended FAB, as the label of the camera input. */
+.capture-button {
+  flex: 1 1 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--md-comp-extended-fab-container-height);
+  padding: 0 var(--space-2);
+  border-radius: var(--md-sys-shape-corner-large);
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+  box-shadow: var(--md-sys-elevation-level3);
+  font: var(--md-sys-typescale-label-large-weight) var(--md-sys-typescale-label-large-size) / var(--md-sys-typescale-label-large-line-height) var(--md-sys-typescale-label-large-font);
+  letter-spacing: var(--md-sys-typescale-label-large-tracking);
+  cursor: pointer;
+}
+.capture-button:active {
+  background: color-mix(in srgb, var(--md-sys-color-on-primary-container) calc(var(--md-sys-state-pressed-state-layer-opacity) * 100%), var(--md-sys-color-primary-container));
+  box-shadow: var(--md-sys-elevation-level1);
+}
+/* The inputs are hidden but take focus; the ring is drawn on the label beside them. */
+.capture-bar input:focus-visible + label {
+  outline: var(--md-sys-state-focus-indicator-thickness) solid var(--md-sys-color-secondary);
+  outline-offset: var(--md-sys-state-focus-indicator-outer-offset);
+}
+@media screen and (max-width: 44rem) {
+  /* Room for the bar, so the last card is never under it. */
+  main:has(.capture-bar) { padding-bottom: calc(var(--md-comp-extended-fab-container-height) + var(--space-3) + var(--space-2)); }
+  /* A card reached by keyboard scrolls clear of the bar too. */
+  html:has(.capture-bar) { scroll-padding-bottom: calc(var(--md-comp-extended-fab-container-height) + var(--space-3)); }
+  /* The file input's section shows nothing on a phone: no gap for it. */
+  .add-photos { margin: 0; }
+}
 
 /* Continued documents: the question on a document's row, the pages it could follow, and
    the line a joined document carries. */

@@ -28,6 +28,10 @@ export const PLANS_WITH_NETWORK_BACKSTOP: readonly Plan[] = ["free"];
 // This is the hard ceiling on cost. Past it, transcription pauses until the next day.
 export const FREE_PAGES_GLOBAL_PER_DAY = 100;
 
+// What a person reads when the day's reading is used up and pages are left waiting.
+export const READING_USED_UP_WORDS =
+  "That's all the reading for today. The rest are safely kept, and they'll be read the next time you visit.";
+
 // The library: saved pages (sql/004_library.sql). Saving makes no model call, so it never
 // uses up free pages; these limits bound storage instead.
 

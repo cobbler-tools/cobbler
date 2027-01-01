@@ -2,7 +2,8 @@
 // client code. Tables: sql/004_library.sql, sql/005_page_status.sql and
 // sql/006_document_parts.sql. Limits: lib/limits.ts.
 // Library first (005): a page is kept as soon as it is uploaded (`keepPage`, status "waiting"),
-// then read (`claimPageForReading`, "reading"), and its recipes are saved here on the server
+// then read (`claimPageForReading`, "reading": by a person or by the queue, who may claim
+// different pages), and its recipes are saved here on the server
 // (`saveReadRecipes`, "ready"). A page that could not be read is "needs_look".
 // Every statement names the owner (the signed-in email's id, from the session, never from
 // the request), so one account can never read or change another's rows.
@@ -23,6 +24,7 @@ import {
 } from "./limits";
 import { DEFAULT_KEEPSAKE_STYLE } from "./keepsake-styles";
 import { deleteOriginal, modelCopyKey, originalKey, putOriginal, thumbnailKey } from "./originals";
+import { asPageLook, type PageLook } from "./pages";
 import {
   documentTitle,
   fromSavedFields,
@@ -67,7 +69,10 @@ async function refusalFor(sql: postgres.Sql | postgres.TransactionSql, ownerId: 
 
 // ── Library first: keep, then read ───────────────────────────────────────────
 
-export const PAGE_STATUSES = ["waiting", "reading", "ready", "needs_look"] as const;
+// "set_aside": read, and found to hold no document of its template's kind (a letter among
+// recipes, a snapshot). It is kept, with what it looks like, and not read again until its
+// kind can be read (sql/007_page_set_aside.sql). "needs_look" is for reads that went wrong.
+export const PAGE_STATUSES = ["waiting", "reading", "ready", "needs_look", "set_aside"] as const;
 export type PageStatus = (typeof PAGE_STATUSES)[number];
 
 // Anything unexpected in the column counts as ready: the page is shown as it always was.
@@ -75,9 +80,16 @@ function asPageStatus(value: string): PageStatus {
   return (PAGE_STATUSES as readonly string[]).includes(value) ? (value as PageStatus) : "ready";
 }
 
-// A model call is cut off after a minute (the read route's maxDuration). A page still
-// "reading" after this long was interrupted (a closed tab, a restart): it may be claimed again.
+// A model call is cut off after 90 seconds, with no retries (lib/transcribe.ts), whoever
+// asked for the read. A page still "reading" after this long was interrupted (a restart, a
+// stopped worker): it may be claimed again. It must stay well above that limit, or a page
+// could be claimed, and paid for, a second time while its first call is still running.
 const READING_TIMEOUT = "3 minutes";
+// A page still waiting this long after it was kept has been missed by the background
+// reader (its message was dropped, or there is no queue): the library page then asks for
+// the read itself. Counted from when the page was kept, not from `status_at`, which moves
+// each time a page goes back to waiting.
+const WAITING_LONG = "5 minutes";
 
 // A page's files in private storage. The thumbnail and the model copy are missing on older pages.
 type PageFiles = { image_key: string; thumb_key: string | null; model_key: string | null; batch_id: string };
@@ -181,26 +193,38 @@ export async function keepPage(page: PageToKeep): Promise<KeepResult> {
 
 export type Claim =
   | { ok: true; template: string; modelKey: string }
-  // not-now: it is being read, is already ready, or has no model copy (an older page)
-  | { ok: false; reason: "not-found" | "not-now" | "unavailable" };
+  // reading: someone else is reading it right now.
+  // done: nothing for this reader to read (it is ready, set aside, needs a look that this
+  //       reader may not retry, or has no model copy: an older page).
+  | { ok: false; reason: "not-found" | "reading" | "done" | "unavailable" };
 
-// Claim a page for reading: one statement, so two tabs or devices can never both get it
-// (and both pay for a model call). A page can be claimed when it is waiting, when it needs
-// a look (trying again), or when an earlier read was cut off.
-export async function claimPageForReading(ownerId: number, pageId: string): Promise<Claim> {
+// Who asks for a read. A person (the read route) may try a page that needs a look again.
+// The queue may not: that is for the person pressing the button, so a late or repeated
+// message can never cause a read nobody asked for.
+export type Reader = "person" | "queue";
+
+// Claim a page for reading: one statement, so two tabs, devices or workers can never both
+// get it (and both pay for a model call). A page can be claimed when it is waiting, when
+// an earlier read was cut off, or (a person only) when it needs a look.
+export async function claimPageForReading(ownerId: number, pageId: string, who: Reader): Promise<Claim> {
   const sql = getDb();
   if (!sql) return { ok: false, reason: "unavailable" };
   try {
     const [claimed] = await sql<{ template: string | null; model_key: string }[]>`
       update pages set status = 'reading', status_at = now()
       where id = ${pageId} and owner = ${ownerId} and model_key is not null
-        and (status in ('waiting', 'needs_look')
+        and (status = 'waiting'
+             or (status = 'needs_look' and ${who === "person"})
              or (status = 'reading' and status_at < now() - ${READING_TIMEOUT}::interval))
       returning template, model_key
     `;
     if (claimed) return { ok: true, template: claimed.template ?? "", modelKey: claimed.model_key };
-    const [page] = await sql`select 1 from pages where id = ${pageId} and owner = ${ownerId}`;
-    return { ok: false, reason: page ? "not-now" : "not-found" };
+    // Nothing was claimed: say why. "reading" here means a read that is still in time.
+    const [page] = await sql<{ status: string }[]>`
+      select status from pages where id = ${pageId} and owner = ${ownerId}
+    `;
+    if (!page) return { ok: false, reason: "not-found" };
+    return { ok: false, reason: page.status === "reading" ? "reading" : "done" };
   } catch {
     console.error("library: could not claim a page for reading");
     return { ok: false, reason: "unavailable" };
@@ -219,6 +243,25 @@ export async function endReading(ownerId: number, pageId: string, status: "waiti
     `;
   } catch {
     console.error("library: could not record how a read ended; the page stays reading until it times out");
+  }
+}
+
+// A read that found no document of the page's kind: keep the page, set aside, with what it
+// looks like. Only a page still "reading" is changed. False if nothing was changed (the
+// page was removed meanwhile, or the database could not be reached).
+export async function setPageAside(ownerId: number, pageId: string, looksLike: PageLook): Promise<boolean> {
+  try {
+    const sql = getDb();
+    if (!sql) return false;
+    const changed = await sql`
+      update pages set status = 'set_aside', looks_like = ${looksLike}, status_at = now()
+      where id = ${pageId} and owner = ${ownerId} and status = 'reading'
+      returning id
+    `;
+    return changed.length > 0;
+  } catch {
+    console.error("library: could not set a page aside");
+    return false;
   }
 }
 
@@ -288,7 +331,7 @@ export type DeletePageResult = { ok: true } | { ok: false; reason: "not-found" |
 // Thrown inside the transaction to undo it when the page turns out to have recipes.
 class HasRecipes extends Error {}
 
-// Delete a page that has no recipes (one that is waiting or needs a look), and its batch if
+// Delete a page that has no recipes (one that is waiting, needs a look or was set aside), and its batch if
 // that is now empty. A page with recipes goes when its last recipe is deleted (`deleteRecipe`).
 // Database first, then storage: its three files are removed after the transaction commits.
 export async function deletePage(ownerId: number, pageId: string): Promise<DeletePageResult> {
@@ -515,6 +558,8 @@ export type SavedPageCard = {
   pageId: string;
   savedAt: Date;
   status: PageStatus;
+  looksLike: PageLook | null; // for a page set aside: what the read said it looks like
+  waitingLong: boolean; // listed as waiting, and kept more than WAITING_LONG ago
   batchId: string; // the pick it was uploaded in
   positionInBatch: number; // and its place in that pick
   recipes: SavedPageDocument[];
@@ -547,16 +592,20 @@ export async function listSavedPages(ownerId: number): Promise<SavedPageCard[] |
   try {
     const rows = await sql<
       {
-        page_id: string; saved_at: Date; status: string;
+        page_id: string; saved_at: Date; status: string; looks_like: string | null;
+        waiting_long: boolean;
         id: string | null; title: string | null; template: string | null;
         part_of: string | null; part_order: number | null;
         batch_id: string; position_in_batch: number; entry: unknown; fields: unknown;
       }[]
     >`
-      select pages.id as page_id, pages.created_at as saved_at,
+      select pages.id as page_id, pages.created_at as saved_at, pages.looks_like,
              pages.batch_id, pages.position_in_batch,
              case when pages.status = 'reading' and pages.status_at < now() - ${READING_TIMEOUT}::interval
                   then 'waiting' else pages.status end as status,
+             (pages.status = 'waiting'
+               or (pages.status = 'reading' and pages.status_at < now() - ${READING_TIMEOUT}::interval))
+              and pages.created_at < now() - ${WAITING_LONG}::interval as waiting_long,
              recipes.id, recipes.title, recipes.template, recipes.part_of, recipes.part_order,
              recipes.source->0 as entry,
              case when jsonb_typeof(recipes.source->0->'starts_midway') = 'boolean'
@@ -573,6 +622,7 @@ export async function listSavedPages(ownerId: number): Promise<SavedPageCard[] |
       if (card?.pageId !== row.page_id) {
         card = {
           pageId: row.page_id, savedAt: row.saved_at, status: asPageStatus(row.status),
+          looksLike: asPageLook(row.looks_like), waitingLong: row.waiting_long === true,
           batchId: row.batch_id, positionInBatch: row.position_in_batch, recipes: [],
         };
         cards.push(card);
