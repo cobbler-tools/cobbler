@@ -8,7 +8,7 @@
 // 4. The code works once. Using it ends the link too.
 import { randomBytes, randomInt } from "node:crypto";
 import { getDb } from "./db";
-import { sendCode } from "./email";
+import { sendSignIn } from "./email";
 import {
   CODE_EMAILS_GLOBAL_PER_DAY,
   CODE_MAX_ATTEMPTS,
@@ -85,7 +85,6 @@ export async function requestCode(email: string, ipHash: string): Promise<Reques
     const code = randomInt(0, 1_000_000).toString().padStart(6, "0");
     const codeHash = keyedHash("code", `${email}:${code}`);
     // The link token: 32 random bytes. Its hash includes the address, so it works for no other.
-    // It is stored now and goes out in the email from change C of docs/plans/magic-link.md.
     const token = randomBytes(32).toString("base64url");
     const linkHash = keyedHash("link", `${email}:${token}`);
     if (!codeHash || !linkHash) return { ok: false, reason: "unavailable" };
@@ -100,7 +99,7 @@ export async function requestCode(email: string, ipHash: string): Promise<Reques
         set code_hash = excluded.code_hash, expires_at = excluded.expires_at, attempts = 0
     `;
 
-    return (await sendCode(email, code)) ? { ok: true } : { ok: false, reason: "send" };
+    return (await sendSignIn(email, code, token)) ? { ok: true } : { ok: false, reason: "send" };
   } catch {
     console.error("email-codes: could not reach the database to issue a code");
     return { ok: false, reason: "unavailable" };

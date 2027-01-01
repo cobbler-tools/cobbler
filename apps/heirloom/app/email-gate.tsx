@@ -1,6 +1,7 @@
 "use client";
 
-// The email gate, as seen in the browser: sign in with an emailed 6-digit code.
+// The email gate, as seen in the browser: sign in with an emailed 6-digit code. The same
+// email carries a sign-in link, which opens its own page (app/sign-in).
 // 1. Step one: a labelled email field. Submitting asks the server to send a code.
 // 2. Step two: a labelled code field. Submitting asks the server to verify it.
 // 3. On success the server has set the session cookie; tell the parent to refresh.
@@ -48,7 +49,7 @@ export function EmailGate({ noun, onSignedIn }: { noun: string; onSignedIn: () =
     if (busy) return;
     setBusy(true);
     setError(null);
-    setStatus("Sending your code…");
+    setStatus("Sending your email…");
     try {
       const response = await postJson("/api/auth/request-code", { email });
       if (!response.ok) {
@@ -59,7 +60,7 @@ export function EmailGate({ noun, onSignedIn }: { noun: string; onSignedIn: () =
       setCode("");
       setStep("code");
       setWait(RESEND_WAIT_SECONDS);
-      setStatus("Code sent. Check your email.");
+      setStatus("Sent. Check your email.");
     } catch {
       setError("The request couldn't be sent. Check your connection and try again.");
       setStatus("");
@@ -105,7 +106,7 @@ export function EmailGate({ noun, onSignedIn }: { noun: string; onSignedIn: () =
         >
           <label htmlFor="gate-email">Your email</label>
           <p id="gate-email-hint" className="picker-hint">
-            We&apos;ll email you a 6-digit code. Your email address is all we keep.
+            We&apos;ll email you a sign-in link and a 6-digit code. Your email address is all we keep.
           </p>
           <div className="gate-row">
             <input
@@ -121,7 +122,7 @@ export function EmailGate({ noun, onSignedIn }: { noun: string; onSignedIn: () =
               aria-describedby="gate-email-hint"
             />
             <button type="submit" className="button button-filled" aria-disabled={busy} data-busy={busy || undefined}>
-              {busy ? "Sending…" : "Email me a code"}
+              {busy ? "Sending…" : "Email me a sign-in link"}
             </button>
           </div>
         </form>
@@ -134,7 +135,7 @@ export function EmailGate({ noun, onSignedIn }: { noun: string; onSignedIn: () =
         >
           <label htmlFor="gate-code">6-digit code</label>
           <p id="gate-code-hint" className="picker-hint">
-            Sent to {email}. It expires in 10 minutes.
+            Sent to {email}. Open the link in that email, or type its code here. The code works for 10 minutes.
           </p>
           <div className="gate-row">
             <input

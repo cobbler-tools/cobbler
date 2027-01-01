@@ -240,6 +240,13 @@ down through `SignIn` to `EmailGate` as a `noun` prop (plain text, safe to hand 
     `127.0.0.1` or a network address needs `APP_URL` set (said in `.env.example`).
   - When a code runs out or its 5 attempts are spent, only the code row is cleared; the
     link stays good for its own 15 minutes.
+- From the review of Change C:
+  - On the confirm page, when the Sign in button goes away (link used, or signed in),
+    keyboard focus drops to the page body. The message is still announced.
+  - The confirm page shows the address as written in the link, not the tidied one the
+    server answers with.
+  - The gate's "Send a new code" button names only the code, though it sends the link too.
+  - `/recipes` is written out in `app/sign-in/confirm.tsx`.
 - `keptNoun` reads the first template. With a second template the heading still says
   "recipes"; revisit when one is added.
 
@@ -261,4 +268,15 @@ down through `SignIn` to `EmailGate` as a `noun` prop (plain text, safe to hand 
   rolled-back transaction on the local database; both verify routes refuse a missing or
   foreign `Origin` on the dev server. The link itself cannot be tried end to end until
   Change C sends it. Reviewed: minor, no blockers; points are in Later.
-- Next: Change C, once Roger has committed Change B and says go.
+- Change B committed (c78a060).
+- Change C is done, not yet committed: `app/sign-in/page.tsx` and `confirm.tsx` (new),
+  `lib/email.ts` (`sendSignIn`, link, text and HTML parts), `lib/email-codes.ts` (calls
+  it), gate wording. typecheck, test and build passed; the email was printed from a scratch
+  script with a made-up address and matches the wording above; `/sign-in` answers 200.
+  Not yet tried in a browser: checks 2 to 9 and 11 under Checks are for Roger to run by
+  hand with the link from the dev terminal, above all that the `#…` stays gone (check 2).
+  Reviewed: minor, no blockers; points are in Later.
+- Raw values in the email HTML (no token possible there): 16px and 22px and 28px type,
+  1.5 line height, 12px 24px padding, 1px border, 24px radius, 4px letter spacing.
+- In production the `APP_URL` in `wrangler.jsonc` is live from Change B's deploy; nothing
+  more to set before deploying C.
