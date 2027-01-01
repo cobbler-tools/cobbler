@@ -170,6 +170,11 @@ const TRANSCRIBE_MODEL: string = "claude-sonnet-5-6";
 // Server-side refusal fallback is a beta that only some models support; Haiku is not one of them.
 const SUPPORTS_REFUSAL_FALLBACK = ["claude-opus-5-6", "claude-sonnet-5-6"].includes(TRANSCRIBE_MODEL);
 
+// The longest one model call may take, with no retries inside the SDK (Roger, 2027-01-01).
+// It must stay well under READING_TIMEOUT (lib/library.ts, 3 minutes): after that a page
+// "reading" can be claimed again, and a call still running then would be paid for twice.
+const MODEL_CALL_TIMEOUT_MS = 90_000;
+
 // Whether this server has a model key at all.
 export function transcriptionConfigured(): boolean {
   return Boolean(process.env.ANTHROPIC_API_KEY);
@@ -189,7 +194,9 @@ export async function transcribePage(
   mediaType: PageType,
 ): Promise<Transcription> {
   try {
-    const client = new Anthropic(); // reads ANTHROPIC_API_KEY from the server environment
+    // Reads ANTHROPIC_API_KEY from the server environment. One attempt, cut off at
+    // MODEL_CALL_TIMEOUT_MS: a slow call must end before the page can be claimed again.
+    const client = new Anthropic({ timeout: MODEL_CALL_TIMEOUT_MS, maxRetries: 0 });
     const message = await client.beta.messages.parse({
       model: TRANSCRIBE_MODEL,
       max_tokens: 16000,

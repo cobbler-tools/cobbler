@@ -195,6 +195,9 @@ photo on its way, and nothing else.
 3. `globals.css`: card rules for the phone (touch-size targets, spacing).
 
 ### Change D: the gentle line and the held tap
+**Waits for phase 3** (Roger, 2027-01-01; `docs/plans/background-reading.md`, branch
+`background-reading`). Once uploads enqueue their own read, leaving only matters while
+photos are still uploading, so D needs just the held tap and the line for that case.
 1. `app/use-auto-save.ts`: `useHoldLinks`.
 2. `app/recipes/library.tsx`: the line, its count, "Leave anyway", focus and announcement.
 
@@ -370,4 +373,6 @@ photo on its way, and nothing else.
     Later). Not closed for production. No real upload has gone through the new path yet.
   - L1, `app/api/library/pages/[id]/image/route.ts`: `nosniff` on every answer the route
     builds. Reviewed: minor. Seen on a signed-out 404 on the dev server.
-- Next: change D, once Roger has committed these and says go.
+- Audit fixes committed (c8b28d4).
+- 2027-01-01: phase 3 (background reading) goes before change D; D is narrowed as noted
+  under "Change D" above. Next here: D, after phase 3.
