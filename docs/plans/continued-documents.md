@@ -64,7 +64,49 @@ Progress
   not yet have the six points the reviewer raised on the plan: my edit that settled them
   was blocked. They are in "Change 5" below, marked, and touch 5b and 5d only. To be read
   by Roger before 5b is built.
-- Step 5a is written and waits for Roger's review and commit: one card per joined
+- Step 5b is written and waits for Roger's review and commit: opening a joined document
+  shows one title and one continuous text, saved back to each row. R1 to R6 were approved
+  by Roger (2026-12-31) before it was built.
+  - Files: lib/joined.ts (new: composeParts, splitParts), lib/joined.test.mjs (new, 67
+    checks, run by pnpm test), app/recipes/[id]/joined-keepsake.tsx (new),
+    app/recipes/[id]/page.tsx (any part's id opens the joined view), lib/library.ts
+    (loadJoinedDocument; loadRecipePage also returns each document's part_of),
+    app/recipes/[id]/saved-keepsake.tsx, app/keepsake-screen.tsx (a slot in the sidebar;
+    no merge beside a part), app/recipes/continuation.tsx (the joined controls can wait),
+    package.json (the test script).
+  - pnpm typecheck, pnpm test (146 and 67 checks) and pnpm build pass. Not run: the
+    screen in a browser, and the psql check under "Verification for change 5".
+  - No schema change, no new route, no model call, no dependency.
+  - How it differs from the plan's wording, all within R1 to R6:
+    - The document on screen is the edited document itself, with a plan of where each
+      piece is stored that follows each edit. It is not rebuilt from the parts after every
+      edit: that would make a section jump while its label is being retyped. Reloading
+      composes afresh, and may group the same text differently (Later 28).
+    - R1 as built: the items whose parts never go back, in the order now shown, keep
+      their rows (the longest such run). Reordering lines inside one page therefore never
+      moves anything across. When two neighbours change places across the boundary,
+      either could be the one that moved: the later page's line goes to the earlier page.
+    - R5 as built: a marker line is hidden only when it is physically the last line of
+      its part's last block (or the first of its first), and the part has a page after it
+      (before it). Otherwise it is shown like any line.
+    - R4 as built: a later title shown as a heading stays that part's title while it
+      heads that part. Moved, it becomes an ordinary label in the row it now sits in and
+      that part is left without a title; removed, the title is cleared.
+    - R2 as built: if text moves from page A to B and then from B to A before either is
+      saved, the first wait stands (Later 29).
+    - "Merge with the ... above" is off when either of the two documents is a part.
+    - "Separate them" in the sidebar reuses the card's control; it waits while changes
+      are unsaved.
+  - Reviewed once: blocker, fixed. A wait left from an earlier, already saved move came
+    back to life when a later edit moved a line the other way, so the page giving the
+    line was saved first. Waits are now dropped once their receiving page is saved. Also
+    fixed from that review: a marker line given a block of its own got new ids on every
+    edit, which saved its page each time (two more checks, 69 in all); and the merge line
+    on the keepsake screen no longer names "My recipes". The fixes pass typecheck, test
+    and build; not reviewed again (one pass). The reviewer ran 4,000 chains of random
+    edits against lib/joined.ts and found no line lost, doubled or out of order, and no
+    marker dropped. Its other points are Later 32 to 34.
+- Step 5a is committed (16732be) and tested by Roger: one card per joined
   document on My recipes.
   - Files: app/recipes/page.tsx, library.tsx, continuation.tsx (the question, and the
     controls on the joined card), delete-recipe.tsx, app/globals.css. lib/ is untouched.
@@ -230,6 +272,23 @@ Later (minor points left by the third review of change 1; not fixed, by Roger's 
     a page since, a middle page is taken out. No text is lost.
 27. (5a) Sizes with no token: 6rem for the row of pictures on a joined card, and its 3 to
     4 picture shape.
+28. (5b) Reloading a joined document can group the same text differently from how it
+    stood while editing: a later part's first section that lost its label runs on into
+    the section before it; a later title moved from the head of its part is an ordinary
+    label; blocks added under a later title's heading come back as a section after it.
+    No text is lost or changes row.
+29. (5b) Text moved from page A to B and then from B to A within the save delay: only the
+    first move is protected against a save that doesn't go through.
+30. (5b) A later part's title is shown as a heading only in a template with a sections
+    field. Clearing the first title when it carries a marker stores the marker alone.
+31. (5b) The joined view shows only the joined document: other documents on its pages
+    are reached from their own cards. They are still sent, unchanged, with each save.
+32. (5b) Deleting page 1's notes together with the line break after them stores page
+    2's notes in page 1's row. Merging the two notes can also hide page 2's closing
+    marker line on the next open, since that page then no longer ends in notes.
+33. (5b) The line shown when a joined document cannot be opened as one says "My recipes".
+34. (5b) A part whose row names no page makes the joined document answer "can't be
+    opened right now" each time, with no Separate on that screen (My recipes has it).
 - The boolean schema type was added in change 2, where it is first used.
 - sql/006_document_parts.sql was written in change 3.
 

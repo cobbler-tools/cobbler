@@ -1,16 +1,19 @@
 // A saved recipe, reopened: the keepsake of the whole page it came from (the original image
 // and every recipe saved from that page), starting on the one chosen.
 // 1. Signed out: the email gate. Nothing is read from the library.
-// 2. Load the recipe's page and all its recipes, owner-checked on the server.
+// 2. Load the recipe's page and all its recipes, owner-checked on the server. A recipe that
+//    is part of a joined document (one written over several pages) opens that document
+//    instead, whichever part was asked for: every page it is on, shown as one.
 // 3. Not this visitor's, or not there: back to "My recipes", the same answer either way,
 //    so ids cannot be probed.
 // 4. Hand the stored data to the client component, which rebuilds it defensively,
 //    shows the keepsake and auto-saves further edits.
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { isUuid, loadRecipePage } from "../../../lib/library";
+import { isUuid, loadJoinedDocument, loadRecipePage } from "../../../lib/library";
 import { getSession } from "../../../lib/session";
 import { SignIn } from "../sign-in";
+import { JoinedKeepsake } from "./joined-keepsake";
 import { SavedKeepsake } from "./saved-keepsake";
 
 export default async function Recipe({ params }: { params: Promise<{ id: string }> }) {
@@ -29,7 +32,9 @@ export default async function Recipe({ params }: { params: Promise<{ id: string 
     );
   }
 
-  const page = isUuid(id) ? await loadRecipePage(session.emailId, id) : null;
+  const joined = isUuid(id) ? await loadJoinedDocument(session.emailId, id) : null;
+  // Not joined (or not this visitor's: the page load below answers that).
+  const page = joined === null && isUuid(id) ? await loadRecipePage(session.emailId, id) : joined === null ? null : undefined;
   if (page === null) redirect("/recipes");
 
   return (
@@ -39,7 +44,10 @@ export default async function Recipe({ params }: { params: Promise<{ id: string 
           <span aria-hidden="true">← </span>My recipes
         </Link>
       </p>
-      {page === undefined ? (
+      {joined ? (
+        // A new screen whenever the parts change (after "Separate them" with pages left).
+        <JoinedKeepsake key={joined.parts.map((part) => part.recipeId).join(" ")} data={joined} />
+      ) : page === undefined ? (
         <p role="alert">This recipe can&apos;t be opened right now. Please try again later.</p>
       ) : (
         <SavedKeepsake page={page} focusRecipeId={id} />

@@ -7,7 +7,8 @@
 //    picker, the [illegible] helper, print, choose another page.
 // 1b. A wrong split is fixed on the page itself: the rule between two documents carries
 //    "Merge with the ... above" (screen only). After a merge, "Merged. Undo" stands in
-//    the same spot until the next edit.
+//    the same spot until the next edit. Not offered when either of the two is part of a
+//    joined document (one written over several pages): a line says to separate it first.
 // 2. The keepsake is the transcribed page: the original image (zoomable) once, and every
 //    document found on it (e.g. each recipe) in reading order, each in its own section,
 //    editable in place. Each document stays its own record; only the page shows them together.
@@ -54,6 +55,8 @@ type KeepsakeScreenProps = {
   onChooseAnother: () => void;
   leaveLabel?: string; // the button that leaves this screen; "Choose another page" by default
   focusDocumentId?: string; // the document to start on, when the page was opened for one of them
+  aside?: React.ReactNode; // one more thing for the sidebar, under the save status: e.g. "2 pages, joined"
+  joinedIds?: string[]; // documents that are parts of a joined document: these are not merged on the page
 };
 
 // Saving, as the caller runs it. This screen only shows the button and the status line.
@@ -156,6 +159,8 @@ export function KeepsakeScreen({
   onChooseAnother,
   leaveLabel = "Choose another page",
   focusDocumentId,
+  aside,
+  joinedIds = [],
 }: KeepsakeScreenProps) {
   // The Save button goes away once the page is saved: if it had focus, hand focus to the
   // status line that takes its place, so keyboard users are not left nowhere.
@@ -328,6 +333,8 @@ export function KeepsakeScreen({
           </div>
         )}
 
+        {aside}
+
         {several && (
           <nav className="document-list" aria-labelledby="document-list-heading">
             <h3 id="document-list-heading">
@@ -450,7 +457,14 @@ export function KeepsakeScreen({
           {documents.map((document, index) => (
             <Fragment key={document.id}>
             {/* The rule between two documents, with the way to undo a wrong split. Screen only. */}
-            {index > 0 && (
+            {index > 0 && (joinedIds.includes(document.id) || joinedIds.includes(documents[index - 1].id)) && (
+              <p className="document-divider screen-only">
+                <span>
+                  One of these is part of a joined {nouns.one}. To merge them, separate it first.
+                </span>
+              </p>
+            )}
+            {index > 0 && !joinedIds.includes(document.id) && !joinedIds.includes(documents[index - 1].id) && (
               <div className="document-divider screen-only">
                 <button
                   type="button"

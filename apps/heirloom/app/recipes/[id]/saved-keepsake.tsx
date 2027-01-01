@@ -17,7 +17,7 @@ import { KeepsakeScreen } from "../../keepsake-screen";
 import { savedPageControls, useAutoSave, useLeaveWarning, type SavedPage } from "../../use-auto-save";
 
 // The page as loaded, in the shape the screen and auto-save work with.
-function toSavedPage(page: SavedPageData): SavedPage {
+export function toSavedPage(page: SavedPageData): SavedPage {
   const fields = getTemplate(page.template)?.fields ?? [];
   const documents: ReviewDocument[] = page.recipes.map((recipe) => ({
     id: recipe.id,
@@ -77,6 +77,7 @@ export function SavedKeepsake({ page, focusRecipeId }: { page: SavedPageData; fo
         onChooseAnother={leave}
         leaveLabel="Back to my recipes"
         focusDocumentId={focusRecipeId}
+        joinedIds={page.recipes.filter((recipe) => recipe.partOf !== null).map((recipe) => recipe.id)}
       />
     </section>
   );

@@ -600,7 +600,8 @@ export type SavedPageData = {
   imageName: string;
   template: string;
   layout: string;
-  recipes: { id: string; language: string; position: number; fields: unknown }[];
+  // `partOf`: the first part of the joined document this one belongs to; null when it is not joined.
+  recipes: { id: string; language: string; position: number; fields: unknown; partOf: string | null }[];
 };
 
 // The page a recipe was saved from, opened by one of its recipes' ids.
@@ -624,9 +625,9 @@ export async function loadRecipePage(ownerId: number, recipeId: string): Promise
     if (!page) return null;
 
     const rows = await tx<
-      { id: string; template: string; language: string | null; layout: string; fields: unknown; position: number | null }[]
+      { id: string; template: string; language: string | null; layout: string; fields: unknown; position: number | null; part_of: string | null }[]
     >`
-      select recipes.id, recipes.template, recipes.language, recipes.layout, recipes.fields,
+      select recipes.id, recipes.template, recipes.language, recipes.layout, recipes.fields, recipes.part_of,
              (select (entry->>'position')::int from jsonb_array_elements(recipes.source) as entry
               where entry->>'page_id' = ${page.id} limit 1) as position
       from recipes
@@ -646,6 +647,7 @@ export async function loadRecipePage(ownerId: number, recipeId: string): Promise
         language: row.language ?? "",
         position: index + 1,
         fields: row.fields,
+        partOf: row.part_of,
       })),
     };
    });
@@ -653,6 +655,53 @@ export async function loadRecipePage(ownerId: number, recipeId: string): Promise
     console.error("library: could not reach the database to open a recipe");
     return undefined;
   }
+}
+
+// A joined document as it is reopened: its parts in order, and every page they are on, each
+// page once (two parts of one document can sit on the same page), in part order.
+export type JoinedDocumentData = {
+  parts: { recipeId: string; pageId: string }[];
+  pages: SavedPageData[];
+};
+
+// The joined document a recipe is part of, opened by any of its parts' ids. Read-only.
+// Null if the recipe is not joined to anything, is not this owner's, or does not exist
+// (the caller then opens it as a page of its own, which checks the owner again).
+// Undefined if the database could not be reached, or the document changed while it was
+// being read. Every statement names the owner.
+export async function loadJoinedDocument(ownerId: number, recipeId: string): Promise<JoinedDocumentData | null | undefined> {
+  const sql = getDb();
+  if (!sql) return undefined;
+  let parts: { recipeId: string; pageId: string }[];
+  try {
+    const rows = await sql<{ id: string; page_id: string | null }[]>`
+      select part.id, part.source->0->>'page_id' as page_id
+      from recipes opened join recipes part on part.part_of = opened.part_of and part.owner = opened.owner
+      where opened.id = ${recipeId} and opened.owner = ${ownerId} and opened.part_of is not null
+      order by part.part_order
+    `;
+    if (rows.length < 2) return null;
+    if (rows.some((row) => row.page_id === null)) return undefined;
+    parts = rows.map((row) => ({ recipeId: row.id, pageId: row.page_id as string }));
+  } catch {
+    console.error("library: could not reach the database to open a joined document");
+    return undefined;
+  }
+
+  // Each page is read as it is for a page opened alone: with its version, and every
+  // document saved from it, so a save from the joined view still sends the whole page.
+  const pages: SavedPageData[] = [];
+  for (const part of parts) {
+    if (pages.some((page) => page.pageId === part.pageId)) continue;
+    const page = await loadRecipePage(ownerId, part.recipeId);
+    if (!page || page.pageId !== part.pageId) return undefined;
+    pages.push(page);
+  }
+  // The pages were read one after another: make sure every part is still where it was.
+  const stillThere = parts.every((part) =>
+    pages.some((page) => page.pageId === part.pageId && page.recipes.some((recipe) => recipe.id === part.recipeId && recipe.partOf !== null)),
+  );
+  return stillThere ? { parts, pages } : undefined;
 }
 
 // Duplicate pages: the newest page this owner has already saved from exactly this image

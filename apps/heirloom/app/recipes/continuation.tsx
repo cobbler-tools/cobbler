@@ -188,15 +188,16 @@ type JoinedControlsProps = {
   undoId: string | null; // the part joined a moment ago in this tab, if that is this document's last
   focusAfter: string; // id of the element that takes focus once the card is gone
   announce: (message: string) => void;
+  wait?: boolean; // not available yet (e.g. while changes are still being saved)
 };
 
-export function JoinedControls({ joined, undoId, focusAfter, announce }: JoinedControlsProps) {
+export function JoinedControls({ joined, undoId, focusAfter, announce, wait = false }: JoinedControlsProps) {
   const { busy, trouble, visible, send, working } = useStep(joined.partIds.join(" "));
   const several = joined.partIds.length > 2;
 
   async function separate() {
     const partId = undoId ?? joined.partIds.at(-1);
-    if (!partId || !(await send("separate", partId, "separate"))) return;
+    if (wait || !partId || !(await send("separate", partId, "separate"))) return;
     announce(several ? "Taken out. The other pages are still joined." : "Separated. Each page is on its own again.");
     // With two parts this card is about to go; with more, it stays, and so does its title.
     window.document.getElementById(several ? `joined-${joined.firstId}` : focusAfter)?.focus();
@@ -218,6 +219,7 @@ export function JoinedControls({ joined, undoId, focusAfter, announce }: JoinedC
                   : `Separate them: the pages of ${joined.title}`
             }
             {...working("separate")}
+            aria-disabled={busy !== null || wait}
             onClick={separate}
           >
             {busy === "separate"

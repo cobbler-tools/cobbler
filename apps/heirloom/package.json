@@ -6,7 +6,7 @@
     "build": "next build",
     "start": "next start --port 3010",
     "typecheck": "tsc --noEmit",
-    "test": "node lib/continuity.test.mjs",
+    "test": "node lib/continuity.test.mjs && node lib/joined.test.mjs",
     "cf:build": "opennextjs-cloudflare build",
     "cf:preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview",
     "cf:strip-env": "node scripts/strip-bundled-env.mjs",
