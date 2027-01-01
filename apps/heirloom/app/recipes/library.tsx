@@ -14,8 +14,9 @@
 // 1d. A photo on its way shows its own picture as soon as its copies are made (the
 //    thumbnail copy, through an object URL that is given back when its card goes).
 // 2. For each photo (lib/photo-copies.ts): work out its hash, ask the server whether the
-//    visitor already has it, make the three copies, upload them (the page is now kept),
-//    then ask the server to read it. Nothing to press.
+//    visitor already has it, make the three copies, upload them (the page is now kept).
+//    The server then has it read in the background and this tab only watches; where the
+//    server has no queue (local development) this tab asks for the read. Nothing to press.
 // 3. A photo this browser can't open is skipped with a gentle line; one already kept offers
 //    "Open it" or "Add it again". Neither holds up the rest.
 // 4. Cards: photos still on their way sit on top; below them every kept page, newest first,
@@ -23,12 +24,13 @@
 // 4b. A page that turned out to be of another kind (a letter, a snapshot) is kept and says
 //    so gently, with "Remove" offered. It is not read again.
 // 5. The list follows along: this tab re-reads it after each step, and while any page is
-//    being read somewhere else (another tab or device) it looks again every few seconds.
-// 6. If the day's reading runs out, the rest of the pick is still uploaded and waits, and a
-//    gentle line says so. The server is not asked to read again during that run.
+//    being read or waiting its turn it looks again every few seconds, for a few minutes.
+// 6. If the day's reading runs out, photos are still uploaded and wait, and a gentle line
+//    says so: the server works that out when it lists the pages (`readingUsedUp`), or
+//    answers it when this tab asked for the read itself.
 // 7. Later: once each time this page is opened, pages still waiting are read one after
-//    another, oldest first, stopping at the first "not yet". Nothing is sent for that: the
-//    server reads the copy it kept. Reading with no page open at all comes with Queues.
+//    another, oldest first, stopping at the first "not yet" (not at all when the day's
+//    reading is used up). Nothing is sent for that: the server reads the copy it kept.
 // 8. Warn before the tab is closed while photos are still on their way. Not while pages
 //    are only being read: nothing in this tab would be lost.
 // 9. Continued documents: a document that looks like the rest of another carries a gentle
@@ -41,6 +43,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Fragment, useEffect, useRef, useState } from "react";
 import type { PageStatus } from "../../lib/library";
+import { READING_USED_UP_WORDS } from "../../lib/limits";
 import type { PageLook } from "../../lib/pages";
 import { hashFile, makeCopies } from "../../lib/photo-copies";
 import { readAnchor } from "../../lib/read-anchor";
@@ -105,6 +108,9 @@ type Job = { kind: "photo"; key: string; copy: boolean } | { kind: "read"; pageI
 
 const HEADING_ID = "recipes-heading";
 const WATCH_EVERY_MS = 5000;
+// Watching stops when nothing in the list has changed for this long: a page that is still
+// waiting then (its turn did not come) is left for the next visit.
+const WATCH_FOR_MS = 5 * 60 * 1000;
 
 // A page set aside: read, and found to be of a kind Heirloom does not read yet, or not a
 // written page at all. It is kept either way. These are the core's words, not a template's:
@@ -169,9 +175,15 @@ function PageThumb({ pageId, className }: { pageId: string; className?: string }
   );
 }
 
-type LibraryProps = { pages: LibraryPage[]; joined: JoinedDocument[]; templateId: string };
+type LibraryProps = {
+  pages: LibraryPage[];
+  joined: JoinedDocument[];
+  templateId: string;
+  // Pages are waiting and today's reading is used up (worked out by the server, page.tsx).
+  readingUsedUp: boolean;
+};
 
-export function Library({ pages, joined, templateId }: LibraryProps) {
+export function Library({ pages, joined, templateId, readingUsedUp }: LibraryProps) {
   const router = useRouter();
 
   const [items, setItems] = useState<Item[]>([]);
@@ -179,6 +191,10 @@ export function Library({ pages, joined, templateId }: LibraryProps) {
   const [working, setWorking] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState("");
+
+  // What the notice says: this tab's own line, or else the day's line when the server
+  // found pages waiting with no reading left today.
+  const shownNotice = notice ?? (readingUsedUp ? READING_USED_UP_WORDS : null);
 
   // The join just made in this tab: which part was joined, onto which document. The row
   // that asked is gone once the list is read again, so it is remembered here. It only
@@ -207,6 +223,7 @@ export function Library({ pages, joined, templateId }: LibraryProps) {
   const picks = useRef(0);
   const batches = useRef(new Map<number, string>()); // pick → the server's batch id
   const readingPaused = useRef(false); // the day's reading ran out during this run
+  const readInBackground = useRef(false); // a photo of this run was handed to the background reader
   const pickedUp = useRef(false); // waiting pages have had their one try for this visit
 
   function update(next: Item[]) {
@@ -242,13 +259,26 @@ export function Library({ pages, joined, templateId }: LibraryProps) {
     if (next.length !== itemsRef.current.length) update(next);
   }, [pages]);
 
-  // Follow pages being read somewhere else, and catch up when the tab is looked at again.
-  const readingElsewhere = !working && pages.some((page) => page.status === "reading");
+  // Pages are read in the background (or in another tab): follow them by asking for the
+  // list again every few seconds while a page is being read, or is waiting and could still
+  // be read today. `standing` is where every page stands; each time it changes the watch
+  // starts over, and after WATCH_FOR_MS without a change it stops by itself.
+  const standing = pages.map((page) => `${page.pageId}:${page.status}`).join(" ");
+  const readingElsewhere =
+    !working &&
+    pages.some((page) => page.status === "reading" || (page.status === "waiting" && !readingUsedUp));
   useEffect(() => {
     if (!readingElsewhere) return;
-    const timer = window.setInterval(() => router.refresh(), WATCH_EVERY_MS);
-    return () => window.clearInterval(timer);
-  }, [readingElsewhere, router]);
+    // Not while the tab is hidden: coming back to it catches up (below).
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") router.refresh();
+    }, WATCH_EVERY_MS);
+    const enough = window.setTimeout(() => window.clearInterval(timer), WATCH_FOR_MS);
+    return () => {
+      window.clearInterval(timer);
+      window.clearTimeout(enough);
+    };
+  }, [readingElsewhere, standing, router]);
   useEffect(() => {
     const catchUp = () => {
       if (document.visibilityState === "visible" && !running.current) router.refresh();
@@ -262,8 +292,9 @@ export function Library({ pages, joined, templateId }: LibraryProps) {
   useEffect(() => {
     if (pickedUp.current) return;
     pickedUp.current = true;
+    // Not when the day's reading is used up: every try would only be told "not yet".
     const waiting = pages.filter((page) => page.status === "waiting").map((page) => page.pageId).reverse();
-    if (waiting.length === 0 || running.current) return;
+    if (waiting.length === 0 || running.current || readingUsedUp) return;
     jobs.current.push(...waiting.map((pageId): Job => ({ kind: "read", pageId })));
     void run();
     // Only when the page is first shown: `pickedUp` makes any later call do nothing.
@@ -380,7 +411,10 @@ export function Library({ pages, joined, templateId }: LibraryProps) {
     if (typeof body.batchId === "string") batches.current.set(item.pick, body.batchId);
     patch(item.key, { state: "kept", pageId: body.pageId });
     router.refresh();
-    if (!readingPaused.current) await readPage(body.pageId);
+    // "queued": the server reads it in the background, and this tab only watches. Anything
+    // else (no queue on this server, or an older server): ask for the read, as before.
+    if (body.reading === "queued") readInBackground.current = true;
+    else if (!readingPaused.current) await readPage(body.pageId);
   }
 
   // One thing at a time, in order, until the list is empty.
@@ -397,7 +431,10 @@ export function Library({ pages, joined, templateId }: LibraryProps) {
       running.current = false;
       readingPaused.current = false;
       setWorking(false);
-      setAnnouncement("All done.");
+      // Photos handed to the background reader may not be read yet, so this only speaks
+      // of the adding. Each card says where its page stands.
+      setAnnouncement(readInBackground.current ? "Done adding photos." : "All done.");
+      readInBackground.current = false;
       router.refresh();
     }
   }
@@ -449,9 +486,9 @@ export function Library({ pages, joined, templateId }: LibraryProps) {
             aria-describedby="add-photos-hint"
             onChange={handlePick}
           />
-          {notice && (
+          {shownNotice && (
             <p className="picker-hint add-photos-notice" role="status">
-              {notice}
+              {shownNotice}
             </p>
           )}
         </div>
@@ -465,9 +502,9 @@ export function Library({ pages, joined, templateId }: LibraryProps) {
           file inputs, each with its label drawn as the button. Both feed the same queue as
           "Add photos". The bar stays put, so the next photo is one tap away. */}
       <div className="capture-bar phone-only" role="group" aria-label="Add photos">
-        {notice && (
+        {shownNotice && (
           <p className="capture-bar-notice" role="status">
-            {notice}
+            {shownNotice}
           </p>
         )}
         <div className="capture-bar-buttons">

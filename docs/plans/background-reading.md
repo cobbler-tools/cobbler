@@ -200,6 +200,13 @@ D only needs the held tap while photos are uploading.
     message (first delivery and 3 retries), bounded but uncounted.
   - 408 and 499 from the model end as "Needs a look"; 408 could count as busy.
   - On the dev server, OPTIONS on the internal route gets Next's automatic 204.
+- From the review of change C:
+  - A page held back only by the network backstop, or whose message was dropped (no
+    model key, retries used up), gets no line: the tab watches for 5 minutes, then
+    "Waiting to be read" stays until the next visit. Change D shortens this.
+  - `readingUsedUp` is fixed when the list is rendered: it can stay past midnight UTC
+    until the next refresh, and a reservation in flight at that moment can hide the
+    pick-up for one visit.
 - Storing why a page waits (a column), if reading today's count proves too coarse.
 
 ## Progress
@@ -233,4 +240,38 @@ D only needs the held tap while photos are uploading.
     seen with a message: send `{"pageId":"<a waiting page's id>","ownerId":<its owner's
     email id>,"ipHash":"<64 hex characters>"}` as JSON from the queue's dashboard page or
     wait for change C. If the read answers 404 there, stop and ask (as planned).
-- Next: change C, once Roger has committed B and says go.
+- Change B committed (be86a3e). Roger's `cf:preview`: the site loads and both internal
+  paths are 404. The queue path itself has not carried a message yet.
+- Change C done, not yet committed:
+  - `lib/reading-queue.ts` (`enqueueRead`); the upload route enqueues after a page is
+    kept and answers `reading: "queued" | "browser"`.
+  - `lib/free-pages.ts` `readingLeftToday` (read-only); `lib/limits.ts`
+    `READING_USED_UP_WORDS`; `page.tsx` works out `readingUsedUp`.
+  - `library.tsx`: no read call when queued; the watch also runs while a page waits
+    (visible tab only, stops after 5 minutes without a change); the day's line; no
+    pick-up when the day is used up; "Done adding photos." after a queued run.
+  - typecheck, test and build passed; the count query was checked in a rolled-back
+    transaction. Reviewed: minor (points in Later).
+  - **Not verified:** nothing ran on Cloudflare; under `pnpm dev` the answer is always
+    `"browser"`. Roger, on `cf:preview` then deployed: snap a made-up page, lock the
+    phone, come back to find it read; a page of another kind is set aside; a sixth page
+    on a free account stays waiting and the day's line shows. This is also the first
+    time a message goes through the consumer: if pages stay "Waiting to be read" and the
+    Worker's log shows "the read answered 404", stop and tell me (the token case).
+- 2027-01-01, asked by Roger so `cf:preview` can sign in: `lib/app-url.ts` accepts an
+  http `APP_URL` for `localhost` or `127.0.0.1` in any mode (other http addresses still
+  development only). Checked in production mode for accepted and refused forms.
+  Reviewed: minor. Not committed. Things that can still get in the way on `cf:preview`:
+  the session cookie is `Secure` in production mode (Chrome and Firefox keep it on
+  http://localhost, Safari may not); the email needs a working Resend key and sender
+  there (the printed-code fallback is development only); the address opened must match
+  `APP_URL` exactly (localhost and 127.0.0.1 are different origins).
+- `cf:preview` sign-in (2027-01-01): the local dev server took the origin from the route
+  in `wrangler.jsonc` and rewrote the browser's `Origin` to `http://heirloom.cobbler.tools`,
+  which never equals `APP_URL`. The `cf:preview` script now passes
+  `--infer-origin-from-routes=false`, so the app sees `http://localhost:8787`; `.dev.vars`
+  sets `APP_URL=http://localhost:8787`. The production check is unchanged. Not yet
+  confirmed by Roger on the preview. The flag has no config-file key, so a preview
+  started any other way than `pnpm cf:preview` rewrites the origin again. Whether the
+  installed dev tool (4.177.0) knows the flag is unverified until the first run.
+- Next: Roger tests C on `cf:preview`; then change D, once C is committed and he says go.

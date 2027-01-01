@@ -7,6 +7,7 @@
 // 3. Puts gentle words on how it ended. Every answer says where the page now stands.
 import { visitorId } from "../../../../../../lib/free-pages";
 import { isUuid } from "../../../../../../lib/library";
+import { READING_USED_UP_WORDS } from "../../../../../../lib/limits";
 import { readKeptPage } from "../../../../../../lib/read-page";
 import { getSession } from "../../../../../../lib/session";
 import { transcriptionConfigured } from "../../../../../../lib/transcribe";
@@ -43,11 +44,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       return answer(502, "needs_look", NEEDS_LOOK);
     case "waiting":
       if (outcome.why !== "cap") return answer(503, "waiting", LATER);
-      return answer(
-        429,
-        "waiting",
-        "That's all the reading for today. The rest are safely kept, and they'll be read the next time you visit.",
-      );
+      return answer(429, "waiting", READING_USED_UP_WORDS);
     case "reading":
     case "done":
       return answer(409, "busy", "This page is already being looked after.");

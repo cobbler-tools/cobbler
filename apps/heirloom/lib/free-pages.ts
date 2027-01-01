@@ -159,6 +159,32 @@ export async function returnPageToPerson(emailId: number): Promise<void> {
   }
 }
 
+// Whether this email could still have a page read today: room in the day's global budget
+// and in its plan's own limit. Read-only: it counts nothing and reserves nothing, so it is
+// only good for choosing words to show. The reservation itself (reservePage) decides.
+// It does not look at the network backstop, which needs the visitor's address.
+// Null when it cannot be known (no database): the caller then says nothing.
+export async function readingLeftToday(emailId: number): Promise<boolean | null> {
+  const sql = getDb();
+  if (!sql) return null;
+  try {
+    const [row] = await sql<{ plan: string | null; mine: number; everyone: number }[]>`
+      select
+        (select plan from emails where id = ${emailId}) as plan,
+        coalesce((select pages from free_pages
+                  where day = (now() at time zone 'utc')::date and visitor = ${`email:${emailId}`}), 0)::int as mine,
+        coalesce((select sum(pages) from free_pages
+                  where day = (now() at time zone 'utc')::date and visitor like 'email:%'), 0)::int as everyone
+    `;
+    const plan: Plan = isPlan(row.plan) ? row.plan : "free";
+    const limit = PAGES_PER_DAY_BY_PLAN[plan];
+    return row.everyone < FREE_PAGES_GLOBAL_PER_DAY && (limit === null || row.mine < limit);
+  } catch {
+    console.error("free-pages: could not look up today's reading");
+    return null;
+  }
+}
+
 // Give back a reserved page after a failed transcription. `plan` is the one the
 // reservation returned: the network's count is given back only if it was counted.
 // If this fails the page stays counted, which errs on the side of the cap.

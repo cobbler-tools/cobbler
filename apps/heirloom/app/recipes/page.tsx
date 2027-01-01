@@ -28,6 +28,7 @@ import {
   titleWithoutMarker,
   type Part,
 } from "../../lib/continuity";
+import { readingLeftToday } from "../../lib/free-pages";
 import { listSavedPages, type SavedPageCard } from "../../lib/library";
 import { fromSavedFields } from "../../lib/review";
 import { getSession } from "../../lib/session";
@@ -143,6 +144,12 @@ function toLibrary(cards: SavedPageCard[]): { pages: LibraryPage[]; joined: Join
 export default async function Recipes() {
   const session = await getSession();
   const pages = session ? await listSavedPages(session.emailId) : null;
+  // Pages are read in the background, so the browser no longer hears when the day's
+  // reading runs out. Worked out here instead, read-only, and only when a page is waiting.
+  const readingUsedUp =
+    session && pages?.some((page) => page.status === "waiting")
+      ? (await readingLeftToday(session.emailId)) === false
+      : false;
   // Only the visitor's own email goes to the browser.
   const signedInAs = session ? await findEmail(session.emailId) : null;
 
@@ -170,7 +177,7 @@ export default async function Recipes() {
       )}
 
       {pages && (
-        <Library templateId={templates[0].id} {...toLibrary(pages)} />
+        <Library templateId={templates[0].id} readingUsedUp={readingUsedUp} {...toLibrary(pages)} />
       )}
     </main>
   );
