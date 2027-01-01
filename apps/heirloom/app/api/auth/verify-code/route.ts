@@ -1,9 +1,11 @@
 // Email gate, step two: check the code and sign the visitor in.
-// 1. Read the email address and the code.
-// 2. Check the allow-list again, so a code sent before an address was removed cannot be used.
-// 3. Verify the code (expiry and attempt limits are enforced there).
-// 4. On success, set the signed, httpOnly session cookie.
+// 1. Refuse a request that does not come from one of our own pages.
+// 2. Read the email address and the code.
+// 3. Check the allow-list again, so a code sent before an address was removed cannot be used.
+// 4. Verify the code (expiry and attempt limits are enforced there).
+// 5. On success, set the signed, httpOnly session cookie.
 import { isAllowedEmail, NOT_ALLOWED_MESSAGE } from "../../../../lib/allowed-emails";
+import { fromThisSite, NOT_FROM_THIS_SITE_MESSAGE } from "../../../../lib/app-url";
 import { normaliseEmail, verifyCode } from "../../../../lib/email-codes";
 import { fail, readJsonObject } from "../../../../lib/respond";
 import { startSession } from "../../../../lib/session";
@@ -11,6 +13,10 @@ import { startSession } from "../../../../lib/session";
 export const runtime = "nodejs";
 
 export async function POST(request: Request) {
+  // Only our own pages may sign a visitor in: another site must not be able to post a
+  // code for an account of its choosing.
+  if (!fromThisSite(request)) return fail(403, NOT_FROM_THIS_SITE_MESSAGE);
+
   const body = await readJsonObject(request);
   const email = normaliseEmail(body?.email);
   const code = typeof body?.code === "string" ? body.code.trim() : "";

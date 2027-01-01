@@ -88,8 +88,9 @@ what signing in is for.
 ### `APP_URL`
 
 - Read in one small server-only helper (`lib/app-url.ts`), used by `lib/email.ts` and the
-  two verify routes. Accepted only if `new URL()` parses it and it is `https:` (or
-  `http://localhost` in development); its `.origin` is used.
+  two verify routes. Accepted only if `new URL()` parses it and it is `https:` (or any
+  `http:` address in development, so a phone on the same network can be used); its
+  `.origin` is used.
 - Missing in development: `http://localhost:3010`, and the link is printed to the console
   beside the code, as the code is today.
 - Missing or wrong in production: the email is sent with the code only, and one
@@ -230,6 +231,15 @@ down through `SignIn` to `EmailGate` as a `noun` prop (plain text, safe to hand 
 - `app/recipes/[id]/page.tsx`: "Sign in with your email to open this recipe." now sits
   right above the heading "Sign in to keep your recipes": two sign-in sentences, stacked.
   The hard-coded "recipe" there is older than this plan.
+- From the review of Change B:
+  - If a new request lands while an old code's delete is in flight, the new link row can be
+    deleted with it. Nobody is signed in wrongly and the new code still works.
+  - `cf:preview` can no longer sign in: it runs as production with `APP_URL` from `vars`,
+    so a post from `http://localhost:8787` is refused.
+  - In development with `APP_URL` unset, only `http://localhost:3010` can sign in;
+    `127.0.0.1` or a network address needs `APP_URL` set (said in `.env.example`).
+  - When a code runs out or its 5 attempts are spent, only the code row is cleared; the
+    link stays good for its own 15 minutes.
 - `keptNoun` reads the first template. With a second template the heading still says
   "recipes"; revisit when one is added.
 
@@ -243,4 +253,12 @@ down through `SignIn` to `EmailGate` as a `noun` prop (plain text, safe to hand 
   prop on `EmailGate` and `SignIn`, passed by the three pages. `pnpm typecheck` passed.
   Reviewed: minor, no blockers; its points are in Later or fixed in this file.
 - Roger confirmed 2026-12-31: the `wrangler.jsonc` `APP_URL` line goes in Change B, not C.
-- Next: Change B, once Roger has committed Change A and says go.
+- Change A committed (f419f1a).
+- Change B is done, not yet committed: `lib/app-url.ts` (new), `LINK_TTL_MINUTES`,
+  `lib/email-codes.ts` (token, two-row upsert, `verifyLink`, guarded code delete),
+  `verify-link` route (new), `Origin` check on `verify-code`, `APP_URL` in `.env.example`
+  and `wrangler.jsonc`. typecheck, test and build passed; the statements were checked in a
+  rolled-back transaction on the local database; both verify routes refuse a missing or
+  foreign `Origin` on the dev server. The link itself cannot be tried end to end until
+  Change C sends it. Reviewed: minor, no blockers; points are in Later.
+- Next: Change C, once Roger has committed Change B and says go.

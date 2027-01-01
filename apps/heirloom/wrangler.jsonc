@@ -27,6 +27,9 @@
   "r2_buckets": [{ "binding": "ORIGINALS", "bucket_name": "heirloom-originals" }],
   // Only reachable at the custom domain: no workers.dev address, no preview URLs.
   "routes": [{ "pattern": "heirloom.cobbler.tools", "custom_domain": true }],
+  // The site's own address (lib/app-url.ts): sign-in links point here, and sign-in requests
+  // must come from here. Public, not a secret.
+  "vars": { "APP_URL": "https://heirloom.cobbler.tools" },
   "workers_dev": false,
   "preview_urls": false,
   "observability": { "enabled": true }

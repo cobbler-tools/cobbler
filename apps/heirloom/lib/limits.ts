@@ -58,6 +58,9 @@ export const MAX_PAGE_RECIPES_BYTES = 1024 * 1024;
 export const CODE_TTL_MINUTES = 10;
 export const CODE_MAX_ATTEMPTS = 5;
 
+// Sign-in links: sent in the same email as the code, so they add no email and no request.
+export const LINK_TTL_MINUTES = 15;
+
 // Code requests, so the gate cannot be used to flood an inbox.
 export const CODE_REQUESTS_PER_EMAIL_PER_MINUTE = 1;
 export const CODE_REQUESTS_PER_EMAIL_PER_HOUR = 3;
