@@ -7,10 +7,10 @@
 // 1b. On a phone (by width, in globals.css) that input gives way to the capture bar, fixed
 //    at the bottom: "Take a photo" (the camera, directly) and "Choose photos" (the photo
 //    library). Same queue, same steps; the gentle notice shows in the bar.
-// 1c. On a phone the cards are for collecting, not curating: delete, the join question and
-//    "Separate them" are left to wider screens (.desktop-only), a title or picture opens
-//    the read view (app/recipes/[id]/read) and a read page says "Ready". Each title is two
-//    links, one shown per side; the ids that take focus stay on the wider screen's link.
+// 1c. On a phone the list is for collecting, not curating: delete, the join question and
+//    "Separate them" are left to wider screens (.desktop-only), and a row opens the read
+//    view (app/recipes/[id]/read). Each title is two links, one shown per side; the ids
+//    that take focus stay on the wider screen's link.
 // 1d. A photo on its way shows its own picture as soon as its copies are made (the
 //    thumbnail copy, through an object URL that is given back when its card goes).
 // 2. For each photo (lib/photo-copies.ts): work out its hash, ask the server whether the
@@ -19,10 +19,21 @@
 //    server has no queue (local development) this tab asks for the read. Nothing to press.
 // 3. A photo this browser can't open is skipped with a gentle line; one already kept offers
 //    "Open it" or "Add it again". Neither holds up the rest.
-// 4. Cards: photos still on their way sit on top; below them every kept page, newest first,
-//    with where it stands (waiting, reading, needs a look) or, once read, its recipes.
+// 4. A compact list, one row each, in two groups (and 4b's third, underneath).
+//    On top, whatever is in motion: photos on their way, then kept pages that are
+//    waiting, being read or needing a look. Only these rows (and 4b's) carry a status line
+//    and its buttons, and they stay on top until they are done.
+//    Below, newest page first, a row for every document: a small square picture and its
+//    title (wider screens add the day it was saved and the curating tools of 1c). The whole row opens
+//    it: its title is the link, stretched over the row (globals.css), so there is one
+//    link per row for keyboards and screen readers. Buttons on a row sit above it.
 // 4b. A page that turned out to be of another kind (a letter, a snapshot) is kept and says
-//    so gently, with "Remove" offered. It is not read again.
+//    so gently, with "Remove" offered. It is not read again. These pages sit at the very
+//    bottom in a closed group of their own, "Other pages (N)" (a native <details>).
+// 4c. When a page is set aside while this page is open, a short line above the list says
+//    so ("This looks like a letter. It's kept in Other pages."), seen and spoken alike
+//    (role="status"). "Other pages" in it is a link that opens the group. The line stays
+//    until the next photo is added or "Dismiss" is pressed.
 // 5. The list follows along: this tab re-reads it after each step, and while any page is
 //    being read or waiting its turn it looks again every few seconds, for a few minutes.
 // 6. If the day's reading runs out, photos are still uploaded and wait, and a gentle line
@@ -36,10 +47,11 @@
 // 8. Warn before the tab is closed while photos are still on their way. Not while pages
 //    are only being read: nothing in this tab would be lost.
 // 9. Continued documents: a document that looks like the rest of another carries a gentle
-//    question (continuation.tsx). A joined document is one document: it has one card of
-//    its own, with its pages' pictures and "N pages", and its parts are not listed on
-//    their pages' cards. Right after a join that card says so and offers Undo; it always
-//    offers "Separate them".
+//    question (continuation.tsx). A joined document is one document: it has one row of
+//    its own, with its first page's picture and a small pages mark with their number, and
+//    its parts have no rows of
+//    their own. Right after a join that row says so and offers Undo; it always offers
+//    "Separate them".
 // The server checks the owner on every request; nothing here is trusted by it.
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -78,7 +90,7 @@ export type JoinedDocument = {
   pageIds: string[]; // the pages it is on, in part order, each once
 };
 
-// One saved document on a page's card. All of it is the visitor's own.
+// One saved document, as its row shows it. All of it is the visitor's own.
 export type LibraryDocument = {
   id: string;
   name: string; // as shown: its title, or "Untitled <noun>"
@@ -128,6 +140,18 @@ const LOOKS_WORDS: Record<PageLook, string> = {
   other: "Heirloom isn't sure what kind of page this is. It's kept safe.",
 };
 
+// The first words of the line shown when a page is set aside during this visit (4c). The
+// line ends "It's kept in Other pages."
+const SET_ASIDE_NOW_WORDS: Record<PageLook, string> = {
+  letter: "This looks like a letter.",
+  journal: "This looks like a journal page.",
+  list: "This looks like a list.",
+  photo: "This looks like a photograph.",
+  screen: "This doesn't look like a family page.",
+  other: "Heirloom isn't sure what kind of page this is.",
+};
+const OTHER_PAGES_ID = "other-pages";
+
 const STATUS_WORDS: Record<Exclude<PageStatus, "ready" | "set_aside">, string> = {
   waiting: "Waiting to be read",
   reading: "Reading…",
@@ -170,12 +194,26 @@ function readHref(documentId: string): string {
 function PageThumb({ pageId, className }: { pageId: string; className?: string }) {
   return (
     <img
-      className={className ? `page-card-thumb ${className}` : "page-card-thumb"}
+      className={className ? `library-row-thumb ${className}` : "library-row-thumb"}
       src={`/api/library/pages/${pageId}/image?size=thumb`}
       alt=""
       loading="lazy"
       decoding="async"
     />
+  );
+}
+
+// A joined document's pages: a small mark of two sheets and their number, read out as
+// "3 pages". The sheets are drawn in the text's own colour.
+function PageCount({ count }: { count: number }) {
+  return (
+    <span className="library-row-pages" role="img" aria-label={`${count} pages`}>
+      <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+        <path d="M7 2.5h8.5v12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+        <rect x="3.5" y="5.5" width="9" height="12" rx="1" fill="none" stroke="currentColor" strokeWidth="1.5" />
+      </svg>
+      {count}
+    </span>
   );
 }
 
@@ -195,6 +233,38 @@ export function Library({ pages, joined, templateId, readingUsedUp }: LibraryPro
   const [working, setWorking] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState("");
+  // Pages set aside while this page is open (4c): what the line above the list starts
+  // with, or null when there is nothing to say.
+  const [asideNote, setAsideNote] = useState<{ words: string; many: boolean } | null>(null);
+  const otherPages = useRef<HTMLDetailsElement>(null);
+  // Where each page stood the last time the list was read. Null until the first look, so
+  // pages already set aside when the page is opened say nothing.
+  const stoodAt = useRef<Map<string, PageStatus> | null>(null);
+  useEffect(() => {
+    const before = stoodAt.current;
+    stoodAt.current = new Map(pages.map((page) => [page.pageId, page.status]));
+    if (!before) return;
+    const fresh = pages.filter((page) => page.status === "set_aside" && before.get(page.pageId) !== "set_aside");
+    if (fresh.length === 1) setAsideNote({ words: SET_ASIDE_NOW_WORDS[fresh[0].looksLike ?? "other"], many: false });
+    else if (fresh.length > 1) setAsideNote({ words: `${fresh.length} pages look like something else.`, many: true });
+  }, [pages]);
+
+  // The line's link: open the group, bring it into view and put the keyboard on its
+  // summary. The browser's own jump to the fragment is stopped: it would take the focus
+  // away again. Without this script the link still goes to the group.
+  function openOtherPages(event: React.MouseEvent<HTMLAnchorElement>) {
+    const group = otherPages.current;
+    if (!group) return;
+    event.preventDefault();
+    group.open = true;
+    group.scrollIntoView({ block: "nearest" });
+    group.querySelector("summary")?.focus();
+  }
+  // "Dismiss" goes away with the line, so the keyboard is put on the page's heading.
+  function dismissAsideNote() {
+    setAsideNote(null);
+    document.getElementById(HEADING_ID)?.focus();
+  }
 
   // What the notice says: this tab's own line, or else the day's line when the server
   // found pages waiting with no reading left today.
@@ -460,6 +530,7 @@ export function Library({ pages, joined, templateId, readingUsedUp }: LibraryPro
     update([...itemsRef.current, ...added]);
     jobs.current.push(...added.map((item): Job => ({ kind: "photo", key: item.key, copy: false })));
     setNotice(null);
+    setAsideNote(null); // the set-aside line stays only until the next photo
     setAnnouncement(files.length === 1 ? "Adding 1 photo." : `Adding ${files.length} photos.`);
     void run();
   }
@@ -477,6 +548,11 @@ export function Library({ pages, joined, templateId, readingUsedUp }: LibraryPro
   }
 
   const nothingYet = pages.length === 0 && items.length === 0;
+  // Where a page stands: "reading" while this tab is having it read, else as the list says.
+  const statusOf = (page: LibraryPage): PageStatus => (reading.includes(page.pageId) ? "reading" : page.status);
+  const setAside = pages.filter((page) => !page.onlyParts && statusOf(page) === "set_aside");
+  // The set-aside line only makes sense while there is a group for its link to open.
+  const shownAsideNote = setAside.length > 0 ? asideNote : null;
 
   return (
     <>
@@ -546,189 +622,209 @@ export function Library({ pages, joined, templateId, readingUsedUp }: LibraryPro
         </div>
       </div>
 
+      {/* A page was just set aside (4c). The status paragraph is always here, so its words
+          are spoken when they arrive; "Dismiss" sits outside it and is not read with them. */}
+      <div className={shownAsideNote ? "library-note" : undefined}>
+        <p className="library-note-words" role="status">
+          {shownAsideNote && (
+            <>
+              {shownAsideNote.words} {shownAsideNote.many ? "They're" : "It's"} kept in{" "}
+              <a href={`#${OTHER_PAGES_ID}`} onClick={openOtherPages}>
+                Other pages
+              </a>
+              .
+            </>
+          )}
+        </p>
+        {shownAsideNote && (
+          <button type="button" className="button button-text" onClick={dismissAsideNote}>
+            Dismiss
+          </button>
+        )}
+      </div>
+
       {nothingYet && <p>Nothing here yet. Add photos of handwritten pages, and they&apos;ll be kept and read for you.</p>}
 
       {!nothingYet && (
-        <ul className="page-cards">
+        <ul className="library-rows">
           {items.map((item) => (
-            <li key={item.key}>
-              <article className="page-card">
-                {item.thumbUrl ? (
-                  // Decorative: the words beside it say where the photo stands.
-                  <img className="page-card-thumb" src={item.thumbUrl} alt="" decoding="async" />
-                ) : (
-                  <div className="page-card-thumb page-card-thumb-empty" aria-hidden="true" />
-                )}
-                <div className="page-card-body">
-                  {/* A phone's camera names every photo alike, so the name is left to wider screens. */}
-                  <p className="page-card-name desktop-only">{item.file.name}</p>
-                  <p className="page-card-status">{item.message ?? ITEM_WORDS[item.state]}</p>
-                  {(item.state === "duplicate" || item.state === "skipped" || item.state === "not-kept") && (
-                    <div className="picker-actions">
-                      {item.state === "duplicate" && item.duplicate && (
-                        <Link
-                          className="button button-tonal"
-                          href={item.duplicate.recipeId ? `/recipes/${item.duplicate.recipeId}` : "/recipes"}
-                          onClick={() => dismiss(item.key)}
-                        >
-                          Open it
-                        </Link>
-                      )}
-                      {item.state === "duplicate" && (
-                        <button type="button" className="button button-text" onClick={() => addAgain(item.key)}>
-                          Add it again
-                        </button>
-                      )}
-                      <button type="button" className="button button-text" onClick={() => dismiss(item.key)}>
-                        Dismiss
+            <li key={item.key} className="library-row">
+              {item.thumbUrl ? (
+                // Decorative: the words beside it say where the photo stands.
+                <img className="library-row-thumb" src={item.thumbUrl} alt="" decoding="async" />
+              ) : (
+                <div className="library-row-thumb library-row-thumb-empty" aria-hidden="true" />
+              )}
+              <div className="library-row-body">
+                {/* A phone's camera names every photo alike, so the name is left to wider screens. */}
+                <p className="library-row-title desktop-only">{item.file.name}</p>
+                <p className="library-row-status">{item.message ?? ITEM_WORDS[item.state]}</p>
+                {(item.state === "duplicate" || item.state === "skipped" || item.state === "not-kept") && (
+                  <div className="picker-actions">
+                    {item.state === "duplicate" && item.duplicate && (
+                      <Link
+                        className="button button-tonal"
+                        href={item.duplicate.recipeId ? `/recipes/${item.duplicate.recipeId}` : "/recipes"}
+                        onClick={() => dismiss(item.key)}
+                      >
+                        Open it
+                      </Link>
+                    )}
+                    {item.state === "duplicate" && (
+                      <button type="button" className="button button-text" onClick={() => addAgain(item.key)}>
+                        Add it again
                       </button>
-                    </div>
-                  )}
-                </div>
-              </article>
+                    )}
+                    <button type="button" className="button button-text" onClick={() => dismiss(item.key)}>
+                      Dismiss
+                    </button>
+                  </div>
+                )}
+              </div>
             </li>
           ))}
 
+          {/* In motion: kept pages that are waiting, being read or needing a look. They
+              stay up here, under the photos on their way, until done. */}
           {pages.map((page) => {
-            const status: PageStatus = reading.includes(page.pageId) ? "reading" : page.status;
+            const status = statusOf(page);
+            if (page.onlyParts || status === "ready" || status === "set_aside") return null;
             return (
-              <Fragment key={page.pageId}>
-              {/* A joined document's one card, where its first page would be. */}
+              <li key={page.pageId} className="library-row">
+                {/* Decorative: the words beside it say where the page stands. */}
+                <PageThumb pageId={page.pageId} />
+                <div className="library-row-body">
+                  <p className="library-row-title">
+                    Saved <LocalDate iso={page.savedAt} />
+                  </p>
+                  <p className="library-row-status">{STATUS_WORDS[status]}</p>
+                  {status !== "reading" && (
+                    <div className="picker-actions">
+                      {status === "needs_look" && (
+                        <button type="button" className="button button-tonal" onClick={() => readAgain(page.pageId)}>
+                          Try reading again
+                        </button>
+                      )}
+                      <RemovePage pageId={page.pageId} focusAfter={HEADING_ID} />
+                    </div>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+
+          {/* Done: one row per document, newest page first. */}
+          {pages.map((page) => (
+            <Fragment key={page.pageId}>
+              {/* A joined document's one row, where its first page would be. */}
               {joined
                 .filter((made) => made.atPageId === page.pageId)
                 .map((made) => (
-                  <li key={made.firstId}>
-                    <article className="page-card">
-                      {/* Decorative: the title beside them says what the pages are. */}
-                      <div className="page-card-thumbs desktop-only">
-                        {made.pageIds.map((pageId) => (
-                          <PageThumb key={pageId} pageId={pageId} />
-                        ))}
+                  <li key={made.firstId} className="library-row">
+                    {/* Decorative: the title beside it says what the pages are. */}
+                    <PageThumb pageId={made.pageIds[0] ?? page.pageId} />
+                    <div className="library-row-body">
+                      <p className="library-row-title">
+                        <Link className="desktop-only" id={`joined-${made.firstId}`} href={`/recipes/${made.firstId}`}>
+                          {made.title}
+                        </Link>
+                        <Link className="phone-only" href={`/recipes/${made.firstId}/read`}>
+                          {made.title}
+                        </Link>{" "}
+                        <PageCount count={made.pageIds.length} />
+                      </p>
+                      <p className="library-row-status desktop-only">
+                        Saved <LocalDate iso={made.savedAt} />
+                      </p>
+                      <div className="curate-tools desktop-only">
+                        <JoinedControls
+                          joined={made}
+                          undoId={justJoined?.firstId === made.firstId ? justJoined.restId : null}
+                          focusAfter={HEADING_ID}
+                          announce={setAnnouncement}
+                        />
                       </div>
-                      {/* On a phone the pictures open the read view. For touch only: the title
-                          link beside them is the one keyboards and screen readers use. */}
-                      <Link
-                        className="page-card-thumbs phone-only"
-                        href={`/recipes/${made.firstId}/read`}
-                        aria-hidden="true"
-                        tabIndex={-1}
-                      >
-                        {made.pageIds.map((pageId) => (
-                          <PageThumb key={pageId} pageId={pageId} />
-                        ))}
-                      </Link>
-                      <div className="page-card-body">
-                        <p className="picker-hint">
-                          Saved <LocalDate iso={made.savedAt} />
-                        </p>
-                        <p className="page-card-name">
-                          <Link className="desktop-only" id={`joined-${made.firstId}`} href={`/recipes/${made.firstId}`}>
-                            {made.title}
-                          </Link>
-                          <Link className="phone-only" href={`/recipes/${made.firstId}/read`}>
-                            {made.title}
-                          </Link>
-                        </p>
-                        <p className="page-card-status">{made.pageIds.length} pages</p>
-                        <div className="curate-tools desktop-only">
-                          <JoinedControls
-                            joined={made}
-                            undoId={justJoined?.firstId === made.firstId ? justJoined.restId : null}
-                            focusAfter={HEADING_ID}
-                            announce={setAnnouncement}
-                          />
-                        </div>
-                      </div>
-                    </article>
+                    </div>
                   </li>
                 ))}
-              {!page.onlyParts && (
-              <li>
-                <article className="page-card">
-                  {/* Decorative: the words beside it say what the page is. On a phone, once the
-                      page is read, the picture opens the read view at its first document: for
-                      touch only, as the title links are what keyboards and screen readers use. */}
-                  {page.recipes.length > 0 ? (
-                    <>
-                      <PageThumb pageId={page.pageId} className="desktop-only" />
-                      <Link
-                        className="page-card-thumb-link phone-only"
-                        href={readHref(page.recipes[0].id)}
-                        aria-hidden="true"
-                        tabIndex={-1}
-                      >
-                        <PageThumb pageId={page.pageId} />
-                      </Link>
-                    </>
-                  ) : (
-                    <PageThumb pageId={page.pageId} />
-                  )}
-                  <div className="page-card-body">
-                    <p className="picker-hint">
+
+              {/* A read page with no document left on it: its picture and its day. */}
+              {!page.onlyParts && page.recipes.length === 0 && statusOf(page) === "ready" && (
+                <li className="library-row">
+                  <PageThumb pageId={page.pageId} />
+                  <div className="library-row-body">
+                    <p className="library-row-title">
                       Saved <LocalDate iso={page.savedAt} />
                     </p>
-                    {status !== "ready" && status !== "set_aside" && (
-                      <p className="page-card-status">{STATUS_WORDS[status]}</p>
-                    )}
-                    {/* Set aside: said gently, with Remove offered and nothing pushed. No
-                        "Try reading again": it was read, and would read the same. */}
-                    {status === "set_aside" && (
-                      <>
-                        <p className="picker-hint">{LOOKS_WORDS[page.looksLike ?? "other"]}</p>
-                        <div className="picker-actions">
-                          <RemovePage pageId={page.pageId} focusAfter={HEADING_ID} />
-                        </div>
-                      </>
-                    )}
-                    {status === "ready" && page.recipes.length > 0 && (
-                      <p className="page-card-status phone-only">Ready</p>
-                    )}
-                    {(status === "waiting" || status === "needs_look") && (
-                      <div className="picker-actions">
-                        {status === "needs_look" && (
-                          <button type="button" className="button button-tonal" onClick={() => readAgain(page.pageId)}>
-                            Try reading again
-                          </button>
-                        )}
-                        <RemovePage pageId={page.pageId} focusAfter={HEADING_ID} />
-                      </div>
-                    )}
-                    {page.recipes.length > 0 && (
-                      <ol>
-                        {page.recipes.map((recipe) => (
-                          <li key={recipe.id}>
-                            <Link className="desktop-only" id={`document-${recipe.id}`} href={`/recipes/${recipe.id}`}>
-                              {recipe.name}
-                            </Link>
-                            <Link className="phone-only" href={readHref(recipe.id)}>
-                              {recipe.name}
-                            </Link>
-                            <div className="curate-tools desktop-only">
-                              <DeleteRecipe
-                                recipeId={recipe.id}
-                                name={recipe.name}
-                                noun={recipe.noun}
-                                lastOnPage={page.documents === 1}
-                                focusAfter={HEADING_ID}
-                              />
-                              <Continuation
-                                document={recipe}
-                                focusAfter={`document-${recipe.id}`}
-                                onJoined={(firstId) => setLastJoin({ restId: recipe.id, firstId })}
-                              />
-                            </div>
-                          </li>
-                        ))}
-                      </ol>
-                    )}
                   </div>
-                </article>
-              </li>
+                </li>
               )}
-              </Fragment>
-            );
-          })}
+
+              {/* One row per document on the page, in page order: picture and title. */}
+              {page.recipes.map((recipe) => (
+                <li key={recipe.id} className="library-row">
+                  {/* Decorative: the title beside it says what the page is. */}
+                  <PageThumb pageId={page.pageId} />
+                  <div className="library-row-body">
+                    <p className="library-row-title">
+                      <Link className="desktop-only" id={`document-${recipe.id}`} href={`/recipes/${recipe.id}`}>
+                        {recipe.name}
+                      </Link>
+                      <Link className="phone-only" href={readHref(recipe.id)}>
+                        {recipe.name}
+                      </Link>
+                    </p>
+                    <p className="library-row-status desktop-only">
+                      Saved <LocalDate iso={page.savedAt} />
+                    </p>
+                    <div className="curate-tools desktop-only">
+                      <Continuation
+                        document={recipe}
+                        focusAfter={`document-${recipe.id}`}
+                        onJoined={(firstId) => setLastJoin({ restId: recipe.id, firstId })}
+                      />
+                    </div>
+                  </div>
+                  <div className="library-row-end desktop-only">
+                    <DeleteRecipe
+                      recipeId={recipe.id}
+                      name={recipe.name}
+                      noun={recipe.noun}
+                      lastOnPage={page.documents === 1}
+                      focusAfter={HEADING_ID}
+                    />
+                  </div>
+                </li>
+              ))}
+            </Fragment>
+          ))}
         </ul>
+      )}
+
+      {/* Set aside: pages of a kind Heirloom does not read yet. Kept, out of the way, in a
+          group that starts closed. Said gently, with Remove offered and nothing pushed; no
+          "Try reading again": each was read, and would read the same. */}
+      {setAside.length > 0 && (
+        <details className="library-other" id={OTHER_PAGES_ID} ref={otherPages}>
+          <summary>Other pages ({setAside.length})</summary>
+          <ul className="library-rows">
+            {setAside.map((page) => (
+              <li key={page.pageId} className="library-row">
+                {/* Decorative: the words beside it say what the page looks like. */}
+                <PageThumb pageId={page.pageId} />
+                <div className="library-row-body">
+                  <p className="library-row-title">
+                    Saved <LocalDate iso={page.savedAt} />
+                  </p>
+                  <p className="library-row-status">{LOOKS_WORDS[page.looksLike ?? "other"]}</p>
+                  <div className="picker-actions">
+                    <RemovePage pageId={page.pageId} focusAfter={HEADING_ID} />
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
     </>
   );
