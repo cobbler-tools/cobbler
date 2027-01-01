@@ -635,6 +635,21 @@ h1:focus-visible,
 .add-photos-notice { margin: var(--space-1) 0 0; }
 .page-card .picker-error { font-size: var(--md-sys-typescale-body-small-size); }
 
+/* Curating (delete, the join question, "Separate them") is for wider screens: these sit
+   in a wrapper that takes no part in the layout there, and .desktop-only hides on a phone. */
+.curate-tools { display: contents; }
+/* On a phone: the picture opens the read view, and everything to tap is finger-sized
+   (3rem: M3's 48dp touch target, which has no token). */
+.page-card-thumb-link { flex: 0 0 6rem; display: block; }
+.page-card-thumb-link .page-card-thumb { display: block; }
+@media screen and (max-width: 44rem) {
+  .page-card .button,
+  .capture-bar .button { min-height: 3rem; }
+  .page-card a.phone-only { display: inline-flex; align-items: center; min-height: 3rem; }
+  .page-card a.page-card-thumbs.phone-only { display: flex; min-height: 0; }
+  .page-card a.page-card-thumb-link.phone-only { display: block; min-height: 0; }
+}
+
 /* Capture bar: on a phone, the way to add photos, fixed at the bottom in thumb reach.
    Shown by .phone-only, so these rules never reach a wider screen. */
 .capture-bar {

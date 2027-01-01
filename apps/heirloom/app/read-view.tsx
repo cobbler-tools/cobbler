@@ -15,6 +15,7 @@
 //    the printed keepsake leaves it out.
 import type { KeepsakeStyleId } from "../lib/keepsake-styles";
 import { IllegibleText } from "../lib/illegible-text";
+import { readAnchor } from "../lib/read-anchor";
 import {
   asLines,
   asSections,
@@ -30,11 +31,6 @@ import type { FieldSpec, Layout, LayoutProps } from "../lib/templates/types";
 
 // What the read view needs of a document. A ReviewDocument fits.
 export type ReadDocument = Pick<ReviewDocument, "id" | "language" | "values" | "unwritten" | "blended" | "headings">;
-
-// The id of a document's section, for links: /recipes/{id}/read#document-{id}.
-export function readAnchor(documentId: string): string {
-  return `document-${documentId}`;
-}
 
 // One piece of text. `added`: not the writer's words, and not blended in.
 function Shown({ text, added, heading }: { text: string; added: boolean; heading?: boolean }) {

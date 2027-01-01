@@ -7,6 +7,12 @@
 // 1b. On a phone (by width, in globals.css) that input gives way to the capture bar, fixed
 //    at the bottom: "Take a photo" (the camera, directly) and "Choose photos" (the photo
 //    library). Same queue, same steps; the gentle notice shows in the bar.
+// 1c. On a phone the cards are for collecting, not curating: delete, the join question and
+//    "Separate them" are left to wider screens (.desktop-only), a title or picture opens
+//    the read view (app/recipes/[id]/read) and a read page says "Ready". Each title is two
+//    links, one shown per side; the ids that take focus stay on the wider screen's link.
+// 1d. A photo on its way shows its own picture as soon as its copies are made (the
+//    thumbnail copy, through an object URL that is given back when its card goes).
 // 2. For each photo (lib/photo-copies.ts): work out its hash, ask the server whether the
 //    visitor already has it, make the three copies, upload them (the page is now kept),
 //    then ask the server to read it. Nothing to press.
@@ -34,6 +40,7 @@ import { useRouter } from "next/navigation";
 import { Fragment, useEffect, useRef, useState } from "react";
 import type { PageStatus } from "../../lib/library";
 import { hashFile, makeCopies } from "../../lib/photo-copies";
+import { readAnchor } from "../../lib/read-anchor";
 import { useLeaveWarning } from "../use-auto-save";
 import { Continuation, JoinedControls } from "./continuation";
 import { DeleteRecipe } from "./delete-recipe";
@@ -87,6 +94,7 @@ type Item = {
   message?: string; // for "not-kept": the server's own words
   duplicate?: Duplicate;
   pageId?: string; // once kept, until the list shows it
+  thumbUrl?: string; // an object URL for its thumbnail copy, once its copies are made
 };
 
 type Job = { kind: "photo"; key: string; copy: boolean } | { kind: "read"; pageId: string };
@@ -124,6 +132,25 @@ function readDuplicate(value: unknown): Duplicate | null {
   const { pageId, recipeId } = value as Record<string, unknown>;
   if (typeof pageId !== "string") return null;
   return { pageId, recipeId: typeof recipeId === "string" ? recipeId : null };
+}
+
+// The read view of a document, at its own place on a page that holds several.
+function readHref(documentId: string): string {
+  return `/recipes/${documentId}/read#${readAnchor(documentId)}`;
+}
+
+// A kept page's small picture. The route checks the owner, so next/image (which fetches
+// without the cookie) can't be used.
+function PageThumb({ pageId, className }: { pageId: string; className?: string }) {
+  return (
+    <img
+      className={className ? `page-card-thumb ${className}` : "page-card-thumb"}
+      src={`/api/library/pages/${pageId}/image?size=thumb`}
+      alt=""
+      loading="lazy"
+      decoding="async"
+    />
+  );
 }
 
 type LibraryProps = { pages: LibraryPage[]; joined: JoinedDocument[]; templateId: string };
@@ -167,9 +194,24 @@ export function Library({ pages, joined, templateId }: LibraryProps) {
   const pickedUp = useRef(false); // waiting pages have had their one try for this visit
 
   function update(next: Item[]) {
+    // A picture whose card is gone (or has a newer picture) gives its memory back.
+    const shown = new Set(next.map((item) => item.thumbUrl));
+    for (const item of itemsRef.current) {
+      if (item.thumbUrl && !shown.has(item.thumbUrl)) URL.revokeObjectURL(item.thumbUrl);
+    }
     itemsRef.current = next;
     setItems(next);
   }
+  // And all of them when the page is left. A photo still being got ready then makes no
+  // picture: there would be no card to show it and nothing to give it back.
+  const left = useRef(false);
+  useEffect(() => {
+    left.current = false;
+    return () => {
+      left.current = true;
+      for (const item of itemsRef.current) if (item.thumbUrl) URL.revokeObjectURL(item.thumbUrl);
+    };
+  }, []);
   function patch(key: string, change: Partial<Item>) {
     update(itemsRef.current.map((item) => (item.key === key ? { ...item, ...change } : item)));
   }
@@ -278,7 +320,7 @@ export function Library({ pages, joined, templateId }: LibraryProps) {
       return;
     }
 
-    patch(item.key, { state: "uploading" });
+    patch(item.key, { state: "uploading", thumbUrl: left.current ? undefined : URL.createObjectURL(copies.thumbnail) });
     const form = new FormData();
     form.append("print", copies.print, "print.jpg");
     form.append("thumb", copies.thumbnail, "thumb.jpg");
@@ -447,9 +489,15 @@ export function Library({ pages, joined, templateId }: LibraryProps) {
           {items.map((item) => (
             <li key={item.key}>
               <article className="page-card">
-                <div className="page-card-thumb page-card-thumb-empty" aria-hidden="true" />
+                {item.thumbUrl ? (
+                  // Decorative: the words beside it say where the photo stands.
+                  <img className="page-card-thumb" src={item.thumbUrl} alt="" decoding="async" />
+                ) : (
+                  <div className="page-card-thumb page-card-thumb-empty" aria-hidden="true" />
+                )}
                 <div className="page-card-body">
-                  <p className="page-card-name">{item.file.name}</p>
+                  {/* A phone's camera names every photo alike, so the name is left to wider screens. */}
+                  <p className="page-card-name desktop-only">{item.file.name}</p>
                   <p className="page-card-status">{item.message ?? ITEM_WORDS[item.state]}</p>
                   {(item.state === "duplicate" || item.state === "skipped" || item.state === "not-kept") && (
                     <div className="picker-actions">
@@ -488,34 +536,44 @@ export function Library({ pages, joined, templateId }: LibraryProps) {
                   <li key={made.firstId}>
                     <article className="page-card">
                       {/* Decorative: the title beside them says what the pages are. */}
-                      <div className="page-card-thumbs">
+                      <div className="page-card-thumbs desktop-only">
                         {made.pageIds.map((pageId) => (
-                          <img
-                            key={pageId}
-                            className="page-card-thumb"
-                            src={`/api/library/pages/${pageId}/image?size=thumb`}
-                            alt=""
-                            loading="lazy"
-                            decoding="async"
-                          />
+                          <PageThumb key={pageId} pageId={pageId} />
                         ))}
                       </div>
+                      {/* On a phone the pictures open the read view. For touch only: the title
+                          link beside them is the one keyboards and screen readers use. */}
+                      <Link
+                        className="page-card-thumbs phone-only"
+                        href={`/recipes/${made.firstId}/read`}
+                        aria-hidden="true"
+                        tabIndex={-1}
+                      >
+                        {made.pageIds.map((pageId) => (
+                          <PageThumb key={pageId} pageId={pageId} />
+                        ))}
+                      </Link>
                       <div className="page-card-body">
                         <p className="picker-hint">
                           Saved <LocalDate iso={made.savedAt} />
                         </p>
                         <p className="page-card-name">
-                          <Link id={`joined-${made.firstId}`} href={`/recipes/${made.firstId}`}>
+                          <Link className="desktop-only" id={`joined-${made.firstId}`} href={`/recipes/${made.firstId}`}>
+                            {made.title}
+                          </Link>
+                          <Link className="phone-only" href={`/recipes/${made.firstId}/read`}>
                             {made.title}
                           </Link>
                         </p>
                         <p className="page-card-status">{made.pageIds.length} pages</p>
-                        <JoinedControls
-                          joined={made}
-                          undoId={justJoined?.firstId === made.firstId ? justJoined.restId : null}
-                          focusAfter={HEADING_ID}
-                          announce={setAnnouncement}
-                        />
+                        <div className="curate-tools desktop-only">
+                          <JoinedControls
+                            joined={made}
+                            undoId={justJoined?.firstId === made.firstId ? justJoined.restId : null}
+                            focusAfter={HEADING_ID}
+                            announce={setAnnouncement}
+                          />
+                        </div>
                       </div>
                     </article>
                   </li>
@@ -523,20 +581,32 @@ export function Library({ pages, joined, templateId }: LibraryProps) {
               {!page.onlyParts && (
               <li>
                 <article className="page-card">
-                  {/* Decorative: the words beside it say what the page is. The route checks the
-                      owner, so next/image (which fetches without the cookie) can't be used. */}
-                  <img
-                    className="page-card-thumb"
-                    src={`/api/library/pages/${page.pageId}/image?size=thumb`}
-                    alt=""
-                    loading="lazy"
-                    decoding="async"
-                  />
+                  {/* Decorative: the words beside it say what the page is. On a phone, once the
+                      page is read, the picture opens the read view at its first document: for
+                      touch only, as the title links are what keyboards and screen readers use. */}
+                  {page.recipes.length > 0 ? (
+                    <>
+                      <PageThumb pageId={page.pageId} className="desktop-only" />
+                      <Link
+                        className="page-card-thumb-link phone-only"
+                        href={readHref(page.recipes[0].id)}
+                        aria-hidden="true"
+                        tabIndex={-1}
+                      >
+                        <PageThumb pageId={page.pageId} />
+                      </Link>
+                    </>
+                  ) : (
+                    <PageThumb pageId={page.pageId} />
+                  )}
                   <div className="page-card-body">
                     <p className="picker-hint">
                       Saved <LocalDate iso={page.savedAt} />
                     </p>
                     {status !== "ready" && <p className="page-card-status">{STATUS_WORDS[status]}</p>}
+                    {status === "ready" && page.recipes.length > 0 && (
+                      <p className="page-card-status phone-only">Ready</p>
+                    )}
                     {(status === "waiting" || status === "needs_look") && (
                       <div className="picker-actions">
                         {status === "needs_look" && (
@@ -551,21 +621,26 @@ export function Library({ pages, joined, templateId }: LibraryProps) {
                       <ol>
                         {page.recipes.map((recipe) => (
                           <li key={recipe.id}>
-                            <Link id={`document-${recipe.id}`} href={`/recipes/${recipe.id}`}>
+                            <Link className="desktop-only" id={`document-${recipe.id}`} href={`/recipes/${recipe.id}`}>
                               {recipe.name}
                             </Link>
-                            <DeleteRecipe
-                              recipeId={recipe.id}
-                              name={recipe.name}
-                              noun={recipe.noun}
-                              lastOnPage={page.documents === 1}
-                              focusAfter={HEADING_ID}
-                            />
-                            <Continuation
-                              document={recipe}
-                              focusAfter={`document-${recipe.id}`}
-                              onJoined={(firstId) => setLastJoin({ restId: recipe.id, firstId })}
-                            />
+                            <Link className="phone-only" href={readHref(recipe.id)}>
+                              {recipe.name}
+                            </Link>
+                            <div className="curate-tools desktop-only">
+                              <DeleteRecipe
+                                recipeId={recipe.id}
+                                name={recipe.name}
+                                noun={recipe.noun}
+                                lastOnPage={page.documents === 1}
+                                focusAfter={HEADING_ID}
+                              />
+                              <Continuation
+                                document={recipe}
+                                focusAfter={`document-${recipe.id}`}
+                                onJoined={(firstId) => setLastJoin({ restId: recipe.id, firstId })}
+                              />
+                            </div>
                           </li>
                         ))}
                       </ol>

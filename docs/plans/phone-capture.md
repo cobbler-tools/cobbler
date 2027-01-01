@@ -256,6 +256,12 @@ photo on its way, and nothing else.
     other touch targets.
   - On a phone, screen readers meet the name "Add photos" twice: the now-empty section
     and the bar.
+- From the review of change C (the cards):
+  - The touch size, 3rem (M3's 48dp), is written out three times in `globals.css`. A
+    `--md-comp-*` token in the token block would be tidier.
+  - After "Add it again", a card shows its earlier picture while it waits its turn.
+  - The link to one document on a page of several is now live (`readHref`); the small
+    drift once pictures load, noted under change A, is not yet dealt with.
 - The held tap covers links, not "Sign out" (a button) or the browser's back button.
 - No icon on the camera button: words only, as everywhere in the app.
 - Reading with no page open at all still waits for Queues (as noted in `library.tsx`).
@@ -287,4 +293,17 @@ photo on its way, and nothing else.
   blockers; one point fixed (a card reached by keyboard scrolls clear of the bar), the
   rest in Later.
 - Raw value in change B: `z-index: 2` on the bar (no token for stacking).
-- Next: change C, once Roger has committed these and says go.
+- The size option and change B committed together (66a99ea).
+- Change C (the cards) is done, not yet committed: `app/recipes/library.tsx` (curating
+  tools desktop only, phone links and picture link to the read view, "Ready", the picture
+  of a photo on its way), `globals.css` (`.curate-tools`, phone touch sizes),
+  `lib/read-anchor.ts` (new; `readAnchor` moved out of `app/read-view.tsx`). typecheck,
+  test and build passed. Not seen in a browser or on a phone: checks 1, 2, 3 and 5 are
+  Roger's to run. Reviewed: minor, no blockers. Fixed from it: phone title links are
+  finger-sized; no picture is made for a photo once the page has been left. Rest in Later.
+- Raw value in change C: 3rem touch size (no token).
+- Asked by Roger with "go with C" (2026-12-31): pages that hold no document of the
+  template's kind say what they look like ("This looks like a letter…"). NOT started: it
+  needs a schema change (`pages` has no `source` column, and the status check allows four
+  values) and a decision on the free-page cap. SQL and question put to Roger; waiting.
+- Next: that addition once Roger answers; then change D.
