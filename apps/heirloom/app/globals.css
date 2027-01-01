@@ -985,7 +985,11 @@ h1:focus-visible,
 
 @media print {
   .screen-only { display: none !important; }
-  /* Paper ink, whatever the app's theme: the dark theme must never reach the printer. */
+  /* Paper ink, whatever the app's theme: the dark theme must never reach the printer.
+     The theme's colour scheme is put back to light too: with "dark" left on <html>, the
+     browser paints its own dark page behind a body with no background. */
+  :root { color-scheme: light; }
+  html,
   body { background: none; color: var(--keepsake-ink); }
   main,
   main:has(.keepsake) { max-width: none; padding: 0; }
@@ -995,10 +999,18 @@ h1:focus-visible,
   .keepsake-style-original-first { font-size: 9.5pt; }
   .keepsake-screen { display: block; margin-top: 0; }
   .keepsake-original { break-inside: avoid; }
-  /* Several originals: the first page prints, whatever is shown on screen. */
-  .gallery-pages { display: block; overflow: visible; padding: 0; }
-  .gallery-page { display: none; }
-  .gallery-page:first-child { display: block; }
+  /* Several originals: every page prints, each whole, whatever is shown on screen. Two
+     share a row; more go three to a row and wrap. They run across the top of the sheet
+     in every layout, with the typed version under them. */
+  .gallery-pages { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-1); overflow: visible; padding: 0; }
+  .gallery-pages .gallery-page { display: block; flex: 0 0 calc((100% - var(--space-1)) / 2); min-width: 0; }
+  .gallery-pages[data-print="many"] .gallery-page { flex-basis: calc((100% - 2 * var(--space-1)) / 3); }
+  .gallery-pages[data-print="many"] .zoom-region img { max-height: 40vh; }
+  .keepsake:has(.gallery-pages:not([data-print="one"])) { grid-template-columns: minmax(0, 1fr); }
+  .keepsake:has(.gallery-pages:not([data-print="one"])) .keepsake-typed { padding-left: 0; border-left: 0; }
+  /* One page printed on its own: its original alone, in the layout's usual place. */
+  .gallery-pages[data-print="one"] .gallery-page { flex-basis: 100%; }
+  .gallery-pages .gallery-page[data-print-skip="true"] { display: none; }
   /* The original prints whole, whatever the zoom on screen. */
   .zoom-region { max-height: none; overflow: visible; border: 0; }
   .zoom-region img { width: 100% !important; max-height: 60vh; object-fit: contain; object-position: top; }

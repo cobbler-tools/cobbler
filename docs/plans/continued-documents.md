@@ -64,15 +64,46 @@ Progress
   not yet have the six points the reviewer raised on the plan: my edit that settled them
   was blocked. They are in "Change 5" below, marked, and touch 5b and 5d only. To be read
   by Roger before 5b is built.
-- Step 5c is written and waits for Roger's review and commit: a joined document shows
+- Step 5d is written and waits for Roger's review and commit: a joined document prints
+  whole, with every page's original, and each page can be printed on its own. With it,
+  change 5 is fully written.
+  - Whole document: the text once and every original, each whole, across the top of the
+    sheet in every layout: two share a row, more go three to a row and wrap. What is
+    flipped to or shown side by side on screen makes no difference.
+  - "Print page N only" (one text button per page, in the sidebar): that page's original
+    alone, and only the text saved from that page, under the document's title, with the
+    same markers left out as in the whole view. [R6] as built: lib/joined.ts composeOnly
+    returns a document with no plan; while the print dialog is open the screen is given
+    that document and an onChange that does nothing, so it never reaches splitParts, the
+    pages on screen or an auto-save. afterprint puts the whole document back.
+  - Files: lib/joined.ts (composeOnly), lib/joined.test.mjs (9 more checks, 78 in all),
+    app/recipes/[id]/joined-keepsake.tsx, app/keepsake-screen.tsx (printImage),
+    app/page-gallery.tsx, app/globals.css (print rules only).
+  - A page that is not joined prints exactly as before.
+  - pnpm typecheck, pnpm test (146 and 78 checks) and pnpm build pass. Not run: print
+    preview in a browser.
+  - Value with no token: max-height 40vh for the originals when three or more print,
+    beside the 60vh and 30vh already there.
+  - Reviewed once: minor, no blockers. Its points are Later 39 to 42. Later 37 is gone
+    with this step.
+  - Fixed after Roger's test of 5d (2026-12-31): in the dark theme the print preview
+    came out dark. Cause: the dark theme's color-scheme stayed on <html> in print while
+    the print rules take the backgrounds off body and the keepsake, so the browser's own
+    dark page showed behind the ink. It was there before 5d and for a single page too.
+    Fix, in the print rules of globals.css: the colour scheme goes back to light, and
+    html has no background. Checked with made-up pages printed to PDF in headless
+    Chrome, dark theme: the whole joined document, one page alone and a page that is not
+    joined were all dark before and are on white paper after. Not checked: Safari and
+    Firefox. Reviewed once: clean; its small points are Later 43 and 44.
+- Step 5c is committed (36c30d4) and tested by Roger. As written then: a joined document shows
   every page's original, one at a time (Previous page / Next page, "Page 2 of 3") or
   side by side in a row that scrolls sideways, each with its own zoom.
   - Files: app/page-gallery.tsx (new), app/page-zoom.tsx (a page name for its labels;
     the hint can be left out), app/keepsake-screen.tsx (imageUrl / imageName became
     images; "The original" or "The originals"), app/recipes/[id]/saved-keepsake.tsx,
     app/recipes/[id]/joined-keepsake.tsx, app/globals.css.
-  - A single page shows and prints exactly as before. Print for several pages is 5d:
-    until then only the first page's image prints.
+  - A single page shows and prints exactly as before. Print for several pages came
+    with 5d.
   - pnpm typecheck, pnpm test (146 and 69 checks) and pnpm build pass. Not run: the
     screen in a browser.
   - Values with no token, all as already used on the keepsake page: font-size 0.85rem
@@ -308,10 +339,24 @@ Later (minor points left by the third review of change 1; not fixed, by Roger's 
     pages gets shorter while it is open. Cannot happen today: the pages are fixed per load.
 36. (5c) Side by side, each page is half the column with no least width: small in the
     classic layout and on a phone, before zooming.
-37. (5c) "The originals" prints as the caption while only the first page prints. Goes
-    away with 5d.
+37. (5c) Settled by 5d: every original now prints under "The originals".
 38. (5c) The label "Page shown" on the page count may be read in place of "Page 2 of
     3" by some screen readers; the "Page 2" line side by side repeats the zoom group's name.
+39. (5d) If the browser never says the print dialog has closed, the screen stays on the
+    one-page view, where typing does nothing, until a reload. Needs a way back and a
+    check in mobile Safari.
+40. (5d) Clicking "Print page N only" straight from an empty section just added can run
+    that section's tidy-up against the print view: "Empty ... removed." is announced but
+    the section stays.
+41. (5d) With three or more pages the modern layout prints its originals taller (40vh)
+    than with two (30vh).
+42. (5d) Seven or more pages make the originals taller than one sheet, so they break
+    across sheets; a single original has no rule of its own against being cut.
+43. (print) The print rule that puts the colour scheme back to light wins over .dark
+    only because it comes later in globals.css. A theme rule written as html.dark, or
+    placed after the print rules, would bring dark print back.
+44. (print) The comment in lib/themes.ts on adding a theme does not say that
+    globals.css also needs a color-scheme line for it.
 - The boolean schema type was added in change 2, where it is first used.
 - sql/006_document_parts.sql was written in change 3.
 

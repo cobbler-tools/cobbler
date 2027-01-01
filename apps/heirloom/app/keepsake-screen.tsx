@@ -48,6 +48,7 @@ type KeepsakeScreenProps = {
   words?: Words; // the template's printed words, per language
   onChange: (documents: ReviewDocument[]) => void;
   images: { url: string; name: string }[]; // the original page, or every page the document is written over, in order
+  printImage?: number | null; // while one page is printed on its own: the only original to print
   styleId: KeepsakeStyleId;
   onStyleChange: (styleId: KeepsakeStyleId) => void;
   note?: string; // e.g. how many free pages are left
@@ -151,6 +152,7 @@ export function KeepsakeScreen({
   words,
   onChange,
   images,
+  printImage = null,
   styleId,
   onStyleChange,
   note,
@@ -447,6 +449,7 @@ export function KeepsakeScreen({
         <figure className="keepsake-original">
           {images.length > 0 ? (
             <PageGallery
+              printOnly={printImage}
               pages={images.map((image, index) => ({
                 src: image.url,
                 alt:
@@ -458,7 +461,7 @@ export function KeepsakeScreen({
           ) : (
             <p className="preview-fallback">This browser can&apos;t show the original page.</p>
           )}
-          <figcaption>{images.length > 1 ? "The originals" : "The original"}</figcaption>
+          <figcaption>{images.length > 1 && printImage === null ? "The originals" : "The original"}</figcaption>
         </figure>
         <div className="keepsake-typed">
           {documents.map((document, index) => (

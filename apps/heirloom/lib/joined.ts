@@ -299,6 +299,30 @@ export function composeParts(specs: FieldSpec[], parts: ReviewDocument[], marker
   };
 }
 
+// Only some of the parts, shown the way the whole document shows them: under the
+// document's title, with the same markers left out. The other parts are composed as
+// empty. For reading and printing only: it comes with no plan, so nothing can be split
+// back or saved from it.
+export function composeOnly(
+  specs: FieldSpec[],
+  parts: ReviewDocument[],
+  markers: MarkerSet,
+  keep: (at: number) => boolean,
+): ReviewDocument | null {
+  const titleKey = specs.find((spec) => spec.kind === "text")?.key ?? null;
+  const emptied = parts.map((part, at) => {
+    if (keep(at)) return part;
+    const values: ReviewValues = {};
+    for (const spec of specs) {
+      if (spec.kind === "text" || spec.kind === "longText") {
+        values[spec.key] = at === 0 && spec.key === titleKey ? rawText(part.values, spec.key) : "";
+      } else values[spec.key] = [];
+    }
+    return { ...part, values };
+  });
+  return composeParts(specs, emptied, markers)?.document ?? null;
+}
+
 // ── 2. Splitting ─────────────────────────────────────────────────────────────
 
 // The same content, whatever the order of an object's keys.

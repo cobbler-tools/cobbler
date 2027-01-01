@@ -6,13 +6,15 @@
 //    Previous / Next and "Page 2 of 3" in an <output>, which screen readers announce.
 // 3. "Side by side" shows them all in a row that scrolls sideways, each with its own zoom.
 // 4. Every page stays mounted, so flipping away and back keeps its zoom and position.
-//    Which ones are shown on screen and in print is decided in globals.css.
+//    Which ones are shown on screen is decided in globals.css.
+// 5. Print shows every page, whatever is shown on screen; or only the one named by
+//    printOnly, while that page is being printed on its own.
 import { useState } from "react";
 import { PageZoom } from "./page-zoom";
 
 export type GalleryPage = { src: string; alt: string };
 
-export function PageGallery({ pages }: { pages: GalleryPage[] }) {
+export function PageGallery({ pages, printOnly = null }: { pages: GalleryPage[]; printOnly?: number | null }) {
   const [shown, setShown] = useState(0);
   const [sideBySide, setSideBySide] = useState(false);
 
@@ -42,9 +44,14 @@ export function PageGallery({ pages }: { pages: GalleryPage[] }) {
           Side by side
         </label>
       </div>
-      <div className={sideBySide ? "gallery-pages gallery-pages-side" : "gallery-pages"}>
+      <div
+        className={sideBySide ? "gallery-pages gallery-pages-side" : "gallery-pages"}
+        data-print={printOnly !== null ? "one" : pages.length > 2 ? "many" : "two"}
+      >
         {pages.map((page, index) => (
-          <div key={page.src} className="gallery-page" data-shown={sideBySide || index === shown}>
+          <div key={page.src} className="gallery-page" data-shown={sideBySide || index === shown}
+            data-print-skip={printOnly !== null && printOnly !== index ? "true" : undefined}
+          >
             {sideBySide && <p className="picker-hint screen-only">Page {index + 1}</p>}
             <PageZoom
               src={page.src}

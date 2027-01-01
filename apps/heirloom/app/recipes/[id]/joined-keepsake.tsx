@@ -19,11 +19,15 @@
 //    once the visitor picks one; the pick is then saved to every page.
 // 6. "Separate them" is in the sidebar, once nothing is unsaved. After it the screen is
 //    read again from the server.
-// 7. Until step 5c, the original shown is the first page's.
+// 7. Every page's original is shown (page-gallery.tsx) and printed.
+// 8. "Print page 2 only": while the print dialog is open, the screen shows that page's
+//    original and only the text saved from it, under the document's title. That view is
+//    for reading only: an edit made to it goes nowhere, and nothing is saved from it.
+//    When the dialog closes the whole document is back.
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { allMarkers } from "../../../lib/continuity";
-import { composeParts, splitParts, type Joined } from "../../../lib/joined";
+import { composeOnly, composeParts, splitParts, type Joined } from "../../../lib/joined";
 import type { KeepsakeStyleId } from "../../../lib/keepsake-styles";
 import type { JoinedDocumentData } from "../../../lib/library";
 import { documentTitle, type ReviewDocument } from "../../../lib/review";
@@ -114,6 +118,16 @@ export function JoinedKeepsake({ data }: { data: JoinedDocumentData }) {
   const losing = autoSave.unsaved && !stopped;
   useLeaveWarning(losing);
 
+  // The page being printed on its own (its place among the pages), while the print dialog is open.
+  const [printing, setPrinting] = useState<number | null>(null);
+  useEffect(() => {
+    if (printing === null) return;
+    const done = () => setPrinting(null);
+    window.addEventListener("afterprint", done);
+    window.print();
+    return () => window.removeEventListener("afterprint", done);
+  }, [printing]);
+
   if (!template || !joined) {
     return (
       <section className="picker" aria-label="Saved keepsake">
@@ -165,6 +179,13 @@ export function JoinedKeepsake({ data }: { data: JoinedDocumentData }) {
   const firstPage = data.pages[0];
   const title = documentTitle(fields, joined.document.values) || `Untitled ${nouns.one}`;
 
+  // Only that page's text, as it is on screen now. If it can't be put together, the whole document prints.
+  const printParts = printing === null ? null : partsIn(current);
+  const printed =
+    printing !== null && printParts
+      ? composeOnly(fields, printParts, allMarkers(template.continuation), (at) => data.parts[at].pageId === pageIds[printing])
+      : null;
+
   return (
     <section className="picker" aria-label="Saved keepsake">
       {pageIds.map((pageId) => (
@@ -182,10 +203,11 @@ export function JoinedKeepsake({ data }: { data: JoinedDocumentData }) {
       <KeepsakeScreen
         Layout={template.Layout}
         fields={fields}
-        documents={[joined.document]}
+        documents={[printed ?? joined.document]}
         nouns={nouns}
         words={template.words}
-        onChange={change}
+        onChange={printed ? () => {} : change}
+        printImage={printed ? printing : null}
         images={data.pages.map((page) => ({
           url: `/api/library/pages/${page.pageId}/image`,
           name: page.imageName || "saved page",
@@ -217,6 +239,13 @@ export function JoinedKeepsake({ data }: { data: JoinedDocumentData }) {
               announce={() => {}}
               wait={losing}
             />
+            <div className="picker-actions" role="group" aria-label="Print one page on its own">
+              {pageIds.map((pageId, at) => (
+                <button key={pageId} type="button" className="button button-text" onClick={() => setPrinting(at)}>
+                  Print page {at + 1} only
+                </button>
+              ))}
+            </div>
           </div>
         }
         onChooseAnother={leave}

@@ -327,5 +327,41 @@ const back = () =>
   check("no parts: not composed", j.composeParts(specs, [], markers), null);
 }
 
+// Only one page's parts, for printing that page alone.
+{
+  const one = part("a", "Tarte au sucre (voir au verso)", [
+    section("a-s1", "", [block("a-ing", "ingredients", ["2 tasses de cassonade"]), block("a-met", "method", ["Mélanger.", "T.S.V.P."])]),
+  ]);
+  const two = part("b", "Tarte au sucre (suite)", [
+    section("b-s1", "", [block("b-met", "method", ["(suite)", "Cuire 40 minutes."])]),
+    section("b-s2", "Glaçage", [block("b-ing", "ingredients", ["1 tasse de sucre"])]),
+  ], { values: { notes: "Four chaud." }, unwritten: ["servings"] });
+  const parts = [one, two];
+  const before = clone(parts);
+
+  const first = j.composeOnly(specs, parts, markers, (at) => at === 0);
+  check("one page only: the first page's text, its closing marker left out", texts(first),
+    [["", "ingredients: 2 tasses de cassonade", "method: Mélanger."]]);
+  check("one page only: the first page has no notes of its own", first.values.notes, "");
+
+  const second = j.composeOnly(specs, parts, markers, (at) => at === 1);
+  check("one page only: the later page under the document's title", second.values.title, "Tarte au sucre");
+  check("one page only: the later page's text, its opening marker left out", texts(second),
+    [["", "method: Cuire 40 minutes."], ["Glaçage", "ingredients: 1 tasse de sucre"]]);
+  check("one page only: the later page's notes alone", second.values.notes, "Four chaud.");
+
+  const both = j.composeOnly(specs, parts, markers, () => true);
+  check("one page only: every part kept is the whole document", both, j.composeParts(specs, parts, markers).document);
+  check("one page only: the parts are left as they were", parts, before);
+
+  const other = part("c", "Glaçage au beurre", [section("c-s1", "", [block("c-met", "method", ["Battre."])])]);
+  const named = j.composeOnly(specs, [one, other], markers, (at) => at === 1);
+  check("one page only: a later page's own title stays its heading", [named.values.title, texts(named)],
+    ["Tarte au sucre", [["Glaçage au beurre"], ["", "method: Battre."]]]);
+  const without = j.composeOnly(specs, [one, other], markers, (at) => at === 0);
+  check("one page only: a page left out brings no heading", texts(without),
+    [["", "ingredients: 2 tasses de cassonade", "method: Mélanger."]]);
+}
+
 console.log(`${passed} passed, ${failed} failed`);
 process.exit(failed === 0 ? 0 : 1);
