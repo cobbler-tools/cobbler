@@ -561,6 +561,14 @@ h1:focus-visible,
   border: 1px solid var(--md-sys-color-outline-variant);
   border-radius: var(--md-sys-shape-corner-small);
 }
+/* A joined document's card: its pages' pictures, two to a row, in the room one picture takes. */
+.page-card-thumbs { flex: 0 0 6rem; display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.page-card-thumbs .page-card-thumb {
+  flex: 0 0 calc((100% - var(--space-1)) / 2);
+  width: calc((100% - var(--space-1)) / 2);
+  height: auto;
+  aspect-ratio: 3 / 4;
+}
 .page-card-body { flex: 1 1 auto; min-width: 0; }
 .page-card-body .picker-hint { margin: 0 0 var(--space-1); }
 .page-card ol { margin: 0; padding-left: 1.25rem; }

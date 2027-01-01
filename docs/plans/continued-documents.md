@@ -59,7 +59,24 @@ Progress
     same title is a ranking reason, not enough to be clear.
   - A line over 200 characters is never searched for a marker.
 - Change 2 is committed (1db384a); Roger read test pages with the new prompt.
-- Change 4 is written and waits for Roger's review and commit: the question, the chooser,
+- Change 5 was replaced on 2026-12-31 by "a joined document is one document", in four
+  steps 5a to 5d (see "Change 5" below). Roger approved it, but the text he was shown did
+  not yet have the six points the reviewer raised on the plan: my edit that settled them
+  was blocked. They are in "Change 5" below, marked, and touch 5b and 5d only. To be read
+  by Roger before 5b is built.
+- Step 5a is written and waits for Roger's review and commit: one card per joined
+  document on My recipes.
+  - Files: app/recipes/page.tsx, library.tsx, continuation.tsx (the question, and the
+    controls on the joined card), delete-recipe.tsx, app/globals.css. lib/ is untouched.
+  - pnpm typecheck, pnpm test (146 checks) and pnpm build pass. Not run: the interface in
+    a browser. That is Roger's check under "Verification for change 5".
+  - Reviewed once: minor, no blockers. Its points are Later 23 to 27.
+  - Until 5b is built, the joined card's title opens the first page's keepsake as before.
+  - "Delete" on a page's last listed document deletes the page only if the page holds no
+    other document at all, parts included.
+  - "Joined." and "Undo" are on the joined card (the row that asked is gone once joined).
+- Change 4 is committed (6048d4d) and tested by Roger: join, undo, separate, keep separate
+  and two tabs work. It covered the question, the chooser,
   the joined line and Undo on My recipes.
   - Files: app/recipes/continuation.tsx (new), app/recipes/page.tsx (builds the parts on
     the server and hands the browser each document's question or joined line),
@@ -196,6 +213,23 @@ Later (minor points left by the third review of change 1; not fixed, by Roger's 
     other document already spans two or more pages.
 19. (Change 4) Sizes with no token in globals.css: 3rem by 4rem (small picture), 7rem
     (a page in the chooser), 1px borders.
+20. (Change 5, from the review of its plan) Markers inside long text and at the end of a
+    line with other words stay visible in the joined view. A bare "Over" or "cont" line
+    is hidden there until Separate.
+21. (Change 5) Clearing a one-line field shown from one part lets the next part's show.
+    Long text shown from several parts takes one ink.
+22. (Change 5) With more than two parts only the last page can be taken out from the card.
+23. (5a) A page offered in the question that is a later part of a joined document is
+    named by its own part title, which the list no longer shows anywhere.
+24. (5a) The joined card's button has a fuller name for screen readers, which hides its
+    working label "Separating…" from them.
+25. (5a) "Joined." and "Undo" stay on the card until the page is reloaded, not only right
+    after the join. Separating two documents in a row announces the same sentence, so the
+    second may not be read out.
+26. (5a) "Take the last page out" sends the last part this tab knows. If another tab added
+    a page since, a middle page is taken out. No text is lost.
+27. (5a) Sizes with no token: 6rem for the row of pictures on a joined card, and its 3 to
+    4 picture shape.
 - The boolean schema type was added in change 2, where it is first used.
 - sql/006_document_parts.sql was written in change 3.
 
@@ -209,7 +243,8 @@ Decisions (all settled)
    docs from this session, so the price per call is not in this plan and I won't quote one
    from memory.
 3. The prompt changes; the model does not. Each read asks for a few more small fields.
-4. A marker found on a newly read page is shown on that page's keepsake, as written, in a
+4. (Replaced 2026-12-31: in a joined document's reading view markers are hidden, and stay
+   stored as written. See "Change 5".) Was: a marker found on a newly read page is shown on that page's keepsake, as written, in a
    small line above the part it belongs to. That is one small addition to the keepsake frame
    (core, not the recipe layout). Say if you'd rather keep it stored but not shown.
 5. The question appears on the page's card in My recipes, not on the keepsake screen.
@@ -264,6 +299,9 @@ tokens in and 50 out per question, on the cheapest model. It would need its own 
 cap, and the model is your choice.
 
 4. Interface (My recipes, on the continuation page's card)
+
+(As built in change 4. Change 5a replaces the lines about a joined document's cards: it
+gets one card of its own. The question itself stays as described here.)
 
 - Clear match: "These appear to be two parts of one recipe." [Join them] [Keep separate], with
   the other page's thumbnail and title. "recipe" is the template's own noun.
@@ -360,7 +398,188 @@ Order of work (one change at a time, stop for your commit after each)
 3. Storage: 006_document_parts.sql (Roger runs it), join, separate, standalone in
    lib/library.ts and the three routes; the list returns the link; delete keeps the order whole.
 4. Interface on My recipes: the question, the chooser, the joined line and Undo.
-5. Keepsake: marker line, "Spans N pages", merge control off for joined documents.
+5. A joined document is one document (replaces "marker line, Spans N pages, merge control
+   off"). Four steps, a stop for commit after each; see "Change 5" below.
+   5a. My recipes: one card per joined document.
+   5b. Opening it: one title, one continuous text, markers hidden, saved back to each row.
+   5c. Images: all pages, flip between them or side by side.
+   5d. Print: the whole document with all page images; "Print page N only".
+
+Change 5: a joined document is one document (approved 2026-12-31)
+
+Why: change 4 works, but joining changes nothing on screen: the parts are still separate
+cards and separate keepsakes. To the visitor a joined document must be one document: one
+card, one title, one continuous text, all its page images, one printed keepsake.
+Behind the scenes nothing changes. Every part stays its own row, linked by part_of and
+part_order. No schema change, no new dependency, no model call, no new route, no new cap.
+
+Settled with Roger (2026-12-31)
+- Four steps, 5a to 5d, a stop for review and commit after each.
+- The joined card has no Delete. Separate first, then delete the page meant.
+- A line or section moved past the point where one page's text ends and the next begins
+  is saved in the row of the page it now sits in. Otherwise each line saves to the row it
+  came from.
+
+Lines marked [R1] to [R6] settle the reviewer's blockers on this plan. They were not in
+the text Roger approved.
+
+5a. My recipes: one card per joined document
+
+- A joined document gets one card of its own: the thumbnails of its pages in part order
+  (decorative, from the owner-only image route), its title (the first part's, linking to
+  the first part's id), "N pages", and "Separate them" (two parts) or "Take the last page
+  out" (more). "Undo" right after a join, as now.
+- [R3] One page can hold two parts of one document (part 1 on page A, part 2 on page B,
+  part 3 on page A: a join only refuses the same page for the two rows joined). So: one
+  thumbnail per distinct page, and "N pages" counts distinct pages.
+- Its parts are not listed anywhere else. A page whose only documents are parts has no
+  card of its own. A page that also holds other documents keeps its card, listing only those.
+- The joined card sits where its first part's page would be in the list.
+- The join question stays on the card of the page that looks like the rest. After a join
+  that row leaves and the joined card appears; focus goes to the joined card's title link
+  and "Joined. '<title>' now spans N pages." is announced with Undo on that card. Undo
+  sends the id of the part that was just joined, not "the last part" (another tab may
+  have added one since).
+- After Separate or Undo the pages are their own cards again; focus goes to the page heading.
+- Files: app/recipes/page.tsx (group parts by part_of, in part_order), library.tsx (two
+  kinds of card; the "just joined" notice is kept here, since the row that asked is gone
+  after the refresh, and is dropped as soon as the list shows something else),
+  continuation.tsx (the question, and a small control for the joined card),
+  delete-recipe.tsx (the joined sentence goes: a joined part has no Delete), globals.css.
+  lib/library.ts: no change expected.
+
+5b. Opening it: one title, one continuous text
+
+Loading
+- lib/library.ts: loadJoinedDocument(ownerId, recipeId): if the recipe is a part, the ids
+  of all parts in order (one owner-checked query), then the existing loadRecipePage once
+  per distinct page. Read-only. Any part's id opens the joined view; a document that is
+  not joined opens as today.
+- [R3] Pages are keyed by page id everywhere: one state, one version and one auto-save
+  per page, however many parts it holds.
+
+Composing and splitting (new, pure, tested): lib/joined.ts
+composeParts builds the one document shown; splitParts puts an edit back into the parts.
+Template-agnostic, by field kind.
+- Title (the first text field): the first part's. [R4] For a later part, one of two cases:
+  1. Its title is empty, nothing but a marker, or the same as the first part's once
+     markers are dropped (titleWithoutMarker, plain): the title is not shown, and the
+     seam rule below applies.
+  2. Its title names something else: it is shown, as written, as a heading of its own
+     just before that part's sections (a label-only section, as mergeIntoPrevious does
+     for a same-page merge). An edit to that heading is saved to that part's title field.
+     The seam rule does not apply to that part: its sections follow as they are.
+     Nothing written is hidden.
+- sections: the parts' sections one after another. Seam rule: when a later part (case 1)
+  starts with an unlabeled section, its blocks go into the previous part's last section;
+  if its first block is the same kind as that section's last block, its lines carry on
+  in that block (no second heading, numbering runs on). Its model suggestion is not offered.
+- list: the parts' lines one after another.
+- Other text fields: the first part that has one; an edit goes to that part.
+- longText: the parts' texts one after another, a line break between. An edit goes to the
+  part whose text it falls in (worked out from the unchanged start and end of the text);
+  an edit that runs across two parts' texts puts the changed stretch in the earlier.
+- Markers. Only the writer's own text is ever hidden (origin "written").
+  - In the first part's title ("Tarte au sucre (voir au verso)"): the marker is not shown
+    and is put back, exactly as it was, after whatever the visitor types. A later title
+    that carries a marker is case 1 and is not shown at all.
+  - A line that is nothing but a marker, as the last written line of a part ("T.S.V.P.")
+    or the first written line of a later part: left out of what is shown.
+  - [R5] Such a line is anchored: an end marker is always saved as the last line of its
+    part, a start marker as the first, whatever the visitor adds, moves or removes around
+    it. If its block or section is removed, or the part is emptied, the marker line is
+    kept in its row in a block of the kind it was in. The visitor never deletes text they
+    cannot see. Hidden lines are seen again after Separate, on the page's own keepsake.
+  - Not hidden in this change (Later): a marker closing a line that has other words
+    ("Cuire 30 min. (suite au verso)"), and markers inside long text such as notes.
+- Splitting.
+  - It starts from each part's stored value and replaces only what the edit changed, so
+    everything not shown is kept as it was: the unoffered suggestion, a continuing
+    section's own (empty) label, the ids and headings of blocks that were run together,
+    later titles, hidden markers, white space in long text.
+  - A part the edit did not touch is returned as the very same object, and a page none of
+    whose documents changed as the very same list: auto-save compares by identity, so
+    only pages that changed are saved.
+  - [R1] Per field. Every section, block and line is remembered by id with the part it
+    came from. The boundary between two parts is fixed by the items that did not move:
+    the longest run of original items still in their original order keeps its rows. Only
+    an item that was moved out of that order, or is new, takes the row of where it now
+    sits: the row of the nearest unmoved item before it (or, at the very start, after
+    it). So moving one page-2 line up into page 1 moves that one line to row 1 and
+    nothing else.
+  - A section or block that holds items of two parts is stored as two, the later one
+    under the id, label and heading it had before, so composing again gives the same thing.
+- unwritten, blended: per part, for the fields that part owns. Field headings (e.g.
+  "Notes"): the first part's, saved there.
+- Tests, lib/joined.test.mjs, made-up text, run by pnpm test:
+  - compose then split with no edit returns every part as the same object, for 2 and 3
+    parts, with and without a seam, with markers in titles and as lines, with a later
+    title of its own, with two parts on one page;
+  - an edit to one line changes only its part; a line added at the seam, before and after;
+  - one line moved up across the seam: every other line keeps its row; the same moving
+    down; a whole section moved across;
+  - hidden markers: a line added after the last shown line of part 1 (marker still last);
+    every shown line of the marker's block removed; that block removed; that section
+    removed; the part emptied. The marker line is still in its row each time;
+  - an edit to a later part's own title goes to that part's title; an edit to the first
+    title keeps its marker.
+
+The screen
+- app/recipes/[id]/joined-keepsake.tsx (client): holds each page as today (all of the
+  page's documents, so a save still sends every document of that page), shows
+  KeepsakeScreen with the one composed document, and on change calls splitParts and
+  updates the pages that changed.
+- Auto-save per distinct page, through a small renderless component per page; the status
+  line is the worst of them. The leave warning covers any page.
+  - [R2] A move across the boundary changes two pages, saved by two requests (one
+    transaction and one version per page). The page that receives text is saved first,
+    and the page that gives it up is held back until that save has succeeded. If the
+    second never happens the line is in both rows, never in neither.
+  - [R2] A conflict on any page stops saving on every page of the document, with the one
+    reload notice.
+  - Layout: the view opens in the first part's stored layout and compares each page with
+    its own stored layout, so opening changes nothing. A layout the visitor picks is
+    saved to every page of the document.
+- app/keepsake-screen.tsx: small, generic additions only: a line in the sidebar ("N
+  pages, joined" with "Separate them" / "Take the last page out", waiting until nothing
+  is unsaved), and no "Merge with the ... above" for a document that is a part, with a
+  quiet line saying to separate it first. This also covers a page opened for another
+  document that shares a page with a part.
+- 5b shows the first page's image only; 5c brings the rest.
+
+5c. Images: all pages
+
+- app/page-gallery.tsx (client, new). One page: exactly today's PageZoom. Several: "Page 1
+  of N" with Previous / Next (real buttons, the count in an <output>), and a "Side by
+  side" checkbox that shows them all in a row that scrolls sideways, each in its own
+  PageZoom. Keyboard works throughout.
+- app/keepsake-screen.tsx: imageUrl / imageName become images; the caption is "The
+  original" or "The originals". globals.css: the gallery, in --keepsake-* and --space-* only.
+
+5d. Print
+
+- Whole document (default): the composed text once, and every page image, each whole, in
+  a row (2) or wrapping (3 or more). Flip and side-by-side do not affect print.
+- "Print page N only": one button per page in the sidebar. Prints that page's image and
+  only the text saved from that page, under the document's title.
+- [R6] Render-only: while the print dialog is open the screen shows a second, read-only
+  composition of that page's parts, which never reaches splitParts or the auto-save
+  state; afterprint puts the full document back, as printing one document does today.
+
+Verification for change 5 (Roger, signed in, made-up pages)
+- 5a: join two pages: one card, two thumbnails, "2 pages"; the parts are no longer
+  listed; Undo and "Separate them" bring both cards back; a page holding a part and
+  another recipe still lists the other recipe; two tabs.
+- 5b: open it from either part's old link: one title, text runs on with no second
+  "Method" heading and numbering continuing; "(suite)" and "T.S.V.P." not shown; edit a
+  line from page 1 and one from page 2, reload, separate, and check each edit is in its
+  own page and the markers are still there; move a line across and check where it lands;
+  two tabs give the reload notice.
+- 5c: flip between pages, side by side, zoom each, keyboard only.
+- 5d: print preview of the whole document (all images, text once) and of "page 2 only";
+  light and dark themes print the same.
+- psql: select id, part_of, part_order, title, fields from recipes, before and after
+  opening and closing the joined view without editing: no row changed.
 
 Verification
 

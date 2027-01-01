@@ -21,15 +21,18 @@
 // 8. Warn before the tab is closed while photos are still on their way. Not while pages
 //    are only being read: nothing in this tab would be lost.
 // 9. Continued documents: a document that looks like the rest of another carries a gentle
-//    question, and a joined one says how many pages it spans (continuation.tsx).
+//    question (continuation.tsx). A joined document is one document: it has one card of
+//    its own, with its pages' pictures and "N pages", and its parts are not listed on
+//    their pages' cards. Right after a join that card says so and offers Undo; it always
+//    offers "Separate them".
 // The server checks the owner on every request; nothing here is trusted by it.
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import type { PageStatus } from "../../lib/library";
 import { hashFile, makeCopies } from "../../lib/photo-copies";
 import { useLeaveWarning } from "../use-auto-save";
-import { Continuation } from "./continuation";
+import { Continuation, JoinedControls } from "./continuation";
 import { DeleteRecipe } from "./delete-recipe";
 import { LocalDate } from "./local-date";
 import { RemovePage } from "./remove-page";
@@ -38,7 +41,21 @@ export type LibraryPage = {
   pageId: string;
   savedAt: string; // ISO date
   status: PageStatus;
-  recipes: LibraryDocument[];
+  recipes: LibraryDocument[]; // its documents that are not part of a joined document
+  // Every document on it is part of a joined document: it is shown on that document's
+  // card, not on one of its own.
+  onlyParts: boolean;
+  documents: number; // how many documents it holds in all, parts included
+};
+
+// A document joined over several pages: one card. All of it is the visitor's own.
+export type JoinedDocument = {
+  firstId: string; // its first part: what the card opens
+  partIds: string[]; // every part, in order
+  title: string; // its first part's name
+  atPageId: string; // the page whose place in the list the card takes (its first part's)
+  savedAt: string; // when that page was kept, ISO date
+  pageIds: string[]; // the pages it is on, in part order, each once
 };
 
 // One saved document on a page's card. All of it is the visitor's own.
@@ -46,9 +63,6 @@ export type LibraryDocument = {
   id: string;
   name: string; // as shown: its title, or "Untitled <noun>"
   noun: string; // what its template calls one, e.g. "recipe"
-  // It is a part of a joined document: that document's name (its first part's), how many
-  // parts it has, and whether this is the first. Null if it is not joined.
-  joined: { title: string; parts: number; first: boolean } | null;
   // It looks like the rest of another document: the ones it could follow, best guess
   // first. `clear`: there is exactly one, and the plain two-button question is shown.
   // Null if there is nothing to ask.
@@ -109,7 +123,9 @@ function readDuplicate(value: unknown): Duplicate | null {
   return { pageId, recipeId: typeof recipeId === "string" ? recipeId : null };
 }
 
-export function Library({ pages, templateId }: { pages: LibraryPage[]; templateId: string }) {
+type LibraryProps = { pages: LibraryPage[]; joined: JoinedDocument[]; templateId: string };
+
+export function Library({ pages, joined, templateId }: LibraryProps) {
   const router = useRouter();
 
   const [items, setItems] = useState<Item[]>([]);
@@ -117,6 +133,26 @@ export function Library({ pages, templateId }: { pages: LibraryPage[]; templateI
   const [working, setWorking] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState("");
+
+  // The join just made in this tab: which part was joined, onto which document. The row
+  // that asked is gone once the list is read again, so it is remembered here. It only
+  // counts while the list shows exactly that: the document, ending with that part.
+  const [lastJoin, setLastJoin] = useState<{ restId: string; firstId: string } | null>(null);
+  const justJoined =
+    lastJoin &&
+    joined.find((document) => document.firstId === lastJoin.firstId && document.partIds.at(-1) === lastJoin.restId)
+      ? lastJoin
+      : null;
+  // When the joined card first shows it, say so and move focus to its title.
+  const toldJoin = useRef<typeof lastJoin>(null);
+  useEffect(() => {
+    if (!justJoined || toldJoin.current === justJoined) return;
+    toldJoin.current = justJoined;
+    const made = joined.find((document) => document.firstId === justJoined.firstId);
+    if (!made) return;
+    setAnnouncement(`Joined. “${made.title}” now spans ${made.pageIds.length} pages.`);
+    document.getElementById(`joined-${made.firstId}`)?.focus();
+  }, [justJoined, joined]);
 
   // The work list and its bookkeeping live in refs: the loop below outlives any one render.
   const itemsRef = useRef<Item[]>([]);
@@ -400,7 +436,48 @@ export function Library({ pages, templateId }: { pages: LibraryPage[]; templateI
           {pages.map((page) => {
             const status: PageStatus = reading.includes(page.pageId) ? "reading" : page.status;
             return (
-              <li key={page.pageId}>
+              <Fragment key={page.pageId}>
+              {/* A joined document's one card, where its first page would be. */}
+              {joined
+                .filter((made) => made.atPageId === page.pageId)
+                .map((made) => (
+                  <li key={made.firstId}>
+                    <article className="page-card">
+                      {/* Decorative: the title beside them says what the pages are. */}
+                      <div className="page-card-thumbs">
+                        {made.pageIds.map((pageId) => (
+                          <img
+                            key={pageId}
+                            className="page-card-thumb"
+                            src={`/api/library/pages/${pageId}/image?size=thumb`}
+                            alt=""
+                            loading="lazy"
+                            decoding="async"
+                          />
+                        ))}
+                      </div>
+                      <div className="page-card-body">
+                        <p className="picker-hint">
+                          Saved <LocalDate iso={made.savedAt} />
+                        </p>
+                        <p className="page-card-name">
+                          <Link id={`joined-${made.firstId}`} href={`/recipes/${made.firstId}`}>
+                            {made.title}
+                          </Link>
+                        </p>
+                        <p className="page-card-status">{made.pageIds.length} pages</p>
+                        <JoinedControls
+                          joined={made}
+                          undoId={justJoined?.firstId === made.firstId ? justJoined.restId : null}
+                          focusAfter={HEADING_ID}
+                          announce={setAnnouncement}
+                        />
+                      </div>
+                    </article>
+                  </li>
+                ))}
+              {!page.onlyParts && (
+              <li>
                 <article className="page-card">
                   {/* Decorative: the words beside it say what the page is. The route checks the
                       owner, so next/image (which fetches without the cookie) can't be used. */}
@@ -437,11 +514,14 @@ export function Library({ pages, templateId }: { pages: LibraryPage[]; templateI
                               recipeId={recipe.id}
                               name={recipe.name}
                               noun={recipe.noun}
-                              lastOnPage={page.recipes.length === 1}
-                              joined={recipe.joined !== null}
+                              lastOnPage={page.documents === 1}
                               focusAfter={HEADING_ID}
                             />
-                            <Continuation document={recipe} focusAfter={`document-${recipe.id}`} />
+                            <Continuation
+                              document={recipe}
+                              focusAfter={`document-${recipe.id}`}
+                              onJoined={(firstId) => setLastJoin({ restId: recipe.id, firstId })}
+                            />
                           </li>
                         ))}
                       </ol>
@@ -449,6 +529,8 @@ export function Library({ pages, templateId }: { pages: LibraryPage[]; templateI
                   </div>
                 </article>
               </li>
+              )}
+              </Fragment>
             );
           })}
         </ul>

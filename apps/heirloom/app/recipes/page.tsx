@@ -12,8 +12,11 @@
 // 5. Continued documents (lib/continuity.ts): worked out here, on the server, from what
 //    each page's read found (or, for older pages, from the saved text; nothing is re-read
 //    and no model is called). A document that looks like the rest of another gets a
-//    question on its card; a joined one says so. The browser is sent only names and ids,
-//    all the visitor's own. Nothing is joined here: the visitor decides (continuation.tsx).
+//    question on its card. The browser is sent only names and ids, all the visitor's own.
+//    Nothing is joined here: the visitor decides (continuation.tsx).
+// 6. A joined document is one document: it gets one card of its own, with its pages'
+//    pictures, and its parts are not listed on their pages' cards. Every part is still its
+//    own row; only the list shows them as one.
 import type { Metadata } from "next";
 import { findEmail } from "../../lib/email-codes";
 import {
@@ -29,7 +32,7 @@ import { listSavedPages, type SavedPageCard } from "../../lib/library";
 import { fromSavedFields } from "../../lib/review";
 import { getSession } from "../../lib/session";
 import { getTemplate, templates } from "../../lib/templates";
-import { Library, type LibraryPage } from "./library";
+import { Library, type JoinedDocument, type LibraryPage } from "./library";
 import { SignIn } from "./sign-in";
 import { SignOut } from "./sign-out";
 
@@ -40,11 +43,13 @@ function nounOf(template: string): string {
   return getTemplate(template)?.multiple?.one ?? "page";
 }
 
-// The list as the browser gets it, with each document's question or joined line.
+// The list as the browser gets it: the pages, each with its documents that are not joined
+// (and their questions), and the joined documents.
 // 1. Every saved document becomes a Part: what the ranking needs, nothing more.
 // 2. questionsFor decides which parts to ask about and which parts each could follow.
-// 3. A joined document is named after its first part and counts its parts.
-function toLibraryPages(cards: SavedPageCard[]): LibraryPage[] {
+// 3. A joined document is named after its first part. Its pages are the pages its parts
+//    are on, in part order, each once (two parts can be on one page).
+function toLibrary(cards: SavedPageCard[]): { pages: LibraryPage[]; joined: JoinedDocument[] } {
   const all = cards.flatMap((card) => card.recipes);
   const nameOf = new Map(all.map((recipe) => [recipe.id, recipe.title || `Untitled ${nounOf(recipe.template)}`]));
   const pageOf = new Map(cards.flatMap((card) => card.recipes.map((recipe) => [recipe.id, card.pageId] as const)));
@@ -80,24 +85,43 @@ function toLibraryPages(cards: SavedPageCard[]): LibraryPage[] {
   );
   const questions = questionsFor(parts);
 
-  return cards.map((card) => ({
+  // Joined documents, by their first part's id, with their parts in order.
+  const partsOf = new Map<string, { id: string; order: number; pageId: string; savedAt: Date }[]>();
+  for (const card of cards) {
+    for (const recipe of card.recipes) {
+      if (recipe.partOf === null) continue;
+      const list = partsOf.get(recipe.partOf) ?? [];
+      list.push({ id: recipe.id, order: recipe.partOrder ?? 0, pageId: card.pageId, savedAt: card.savedAt });
+      partsOf.set(recipe.partOf, list);
+    }
+  }
+  const joined: JoinedDocument[] = [];
+  for (const [firstId, list] of partsOf) {
+    list.sort((a, b) => a.order - b.order);
+    const first = list[0];
+    joined.push({
+      firstId,
+      partIds: list.map((part) => part.id),
+      title: nameOf.get(firstId) ?? nameOf.get(first.id) ?? "",
+      atPageId: first.pageId,
+      savedAt: first.savedAt.toISOString(),
+      pageIds: [...new Set(list.map((part) => part.pageId))],
+    });
+  }
+
+  const pages = cards.map((card) => ({
     pageId: card.pageId,
     savedAt: card.savedAt.toISOString(),
     status: card.status,
-    recipes: card.recipes.map((recipe) => {
-      const question = recipe.partOf === null ? questions.get(recipe.id) : undefined;
+    // Every document on it is part of a joined document: the page has no card of its own.
+    onlyParts: card.recipes.length > 0 && card.recipes.every((recipe) => recipe.partOf !== null),
+    documents: card.recipes.length,
+    recipes: card.recipes.filter((recipe) => recipe.partOf === null).map((recipe) => {
+      const question = questions.get(recipe.id);
       return {
         id: recipe.id,
         name: nameOf.get(recipe.id) ?? "",
         noun: nounOf(recipe.template),
-        joined:
-          recipe.partOf === null
-            ? null
-            : {
-                title: nameOf.get(recipe.partOf) ?? "",
-                parts: partsIn.get(recipe.partOf) ?? 1,
-                first: recipe.partOf === recipe.id,
-              },
         question: question
           ? {
               clear: question.clear !== null,
@@ -112,6 +136,7 @@ function toLibraryPages(cards: SavedPageCard[]): LibraryPage[] {
       };
     }),
   }));
+  return { pages, joined };
 }
 
 export default async function Recipes() {
@@ -144,7 +169,7 @@ export default async function Recipes() {
       )}
 
       {pages && (
-        <Library templateId={templates[0].id} pages={toLibraryPages(pages)} />
+        <Library templateId={templates[0].id} {...toLibrary(pages)} />
       )}
     </main>
   );
