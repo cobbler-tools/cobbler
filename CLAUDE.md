@@ -48,6 +48,7 @@ Public repo. Built mostly by agents under the guardrails in this repo; Roger rev
 7. After writing a plan, and after every change before reporting, run the reviewer subagent once. Fix its blockers, file its minor points in the plan's Later section without asking me, and start every report with its verdict (clean / minor / blocker). A report without a verdict is not done.
 8. Never commit, push, or rewrite git history. Roger reviews and commits.
 9. Save every approved plan to docs/plans/<name>.md and keep its Progress section up to date. After a restart, read it before doing anything.
+10. Each plan gets its own branch named after it (git switch -c <plan-name>) before any code changes. Roger commits on that branch and merges to main when the plan is done. Deploy only from main.
 
 ## When to stop and ask
 
