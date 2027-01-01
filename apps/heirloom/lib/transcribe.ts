@@ -175,6 +175,8 @@ const SUPPORTS_REFUSAL_FALLBACK = ["claude-opus-5-6", "claude-sonnet-5-6"].inclu
 // "reading" can be claimed again, and a call still running then would be paid for twice.
 const MODEL_CALL_TIMEOUT_MS = 90_000;
 
+const BUSY = "The cobbler is busy right now. Please try again in a minute.";
+
 // Whether this server has a model key at all.
 export function transcriptionConfigured(): boolean {
   return Boolean(process.env.ANTHROPIC_API_KEY);
@@ -186,7 +188,10 @@ export type Transcription =
   | { ok: true; looksLike: null; documents: unknown[]; continuity: Continuity[] }
   // The page holds no document of the template's kind: what it looks like instead.
   | { ok: true; looksLike: PageLook }
-  | { ok: false; status: number; message: string };
+  // `busy`: the model could not take the call just now (rate limit, overloaded, a server
+  // problem on its side, a dropped connection). Nothing is wrong with the page: it should
+  // wait and be tried again. Not busy: a real problem with this page or this read.
+  | { ok: false; busy: boolean; status: number; message: string };
 
 export async function transcribePage(
   template: Template<unknown>,
@@ -222,7 +227,7 @@ export async function transcribePage(
 
     if (message.stop_reason !== "end_turn") {
       console.error(`transcribe: model stopped with ${message.stop_reason}`);
-      return { ok: false, status: 502, message: "The page couldn't be transcribed. Please try again." };
+      return { ok: false, busy: false, status: 502, message: "The page couldn't be transcribed. Please try again." };
     }
 
     // The model's answer is untrusted until its shape is checked: each document by the
@@ -237,14 +242,14 @@ export async function transcribePage(
       (!template.multiple && documents.length > 1)
     ) {
       console.error("transcribe: answer did not match the expected shape");
-      return { ok: false, status: 502, message: "The transcription came back in an unexpected shape. Please try again." };
+      return { ok: false, busy: false, status: 502, message: "The transcription came back in an unexpected shape. Please try again." };
     }
     if (documents.length === 0) {
       // A page of another kind, if the model named one this template can be set aside as.
       const looksLike = asPageLook(answered.looksLike);
       if (looksLike !== null && looksFor(template).includes(looksLike)) return { ok: true, looksLike };
       console.error("transcribe: no document found on the page");
-      return { ok: false, status: 502, message: "Nothing could be transcribed from this page. Please try another photo." };
+      return { ok: false, busy: false, status: 502, message: "Nothing could be transcribed from this page. Please try another photo." };
     }
 
     return { ok: true, looksLike: null, documents, continuity: continuity as Continuity[] };
@@ -252,21 +257,33 @@ export async function transcribePage(
     // Log status only: never the image, the transcription or the key.
     if (error instanceof Anthropic.RateLimitError) {
       console.error("transcribe: rate limited");
-      return { ok: false, status: 429, message: "The cobbler is busy right now. Please try again in a minute." };
+      return { ok: false, busy: true, status: 429, message: BUSY };
     }
     if (error instanceof Anthropic.AuthenticationError) {
       console.error("transcribe: model key was rejected");
-      return { ok: false, status: 500, message: "Transcription isn't working right now." };
+      return { ok: false, busy: false, status: 500, message: "Transcription isn't working right now." };
     }
+    // Cut off at MODEL_CALL_TIMEOUT_MS. Not "busy": the call may have been paid for, and a
+    // page that is too much for one call would be cut off again on every retry.
+    if (error instanceof Anthropic.APIConnectionTimeoutError) {
+      console.error("transcribe: the model call was cut off at its time limit");
+      return { ok: false, busy: false, status: 502, message: "The page couldn't be transcribed. Please try again." };
+    }
+    // A dropped connection, an overloaded model (529) or a server problem on the model's
+    // side (5xx): the page is fine, the model is busy.
     if (error instanceof Anthropic.APIConnectionError) {
       console.error("transcribe: could not reach the model");
-      return { ok: false, status: 502, message: "The transcription service couldn't be reached. Please try again." };
+      return { ok: false, busy: true, status: 503, message: BUSY };
+    }
+    if (error instanceof Anthropic.InternalServerError) {
+      console.error(`transcribe: the model is busy (${error.status})`);
+      return { ok: false, busy: true, status: 503, message: BUSY };
     }
     if (error instanceof Anthropic.APIError) {
       console.error(`transcribe: model API error ${error.status}`);
-      return { ok: false, status: 502, message: "The page couldn't be transcribed. Please try again." };
+      return { ok: false, busy: false, status: 502, message: "The page couldn't be transcribed. Please try again." };
     }
     console.error("transcribe: unexpected error while reading the model's answer");
-    return { ok: false, status: 502, message: "The page couldn't be transcribed. Please try again." };
+    return { ok: false, busy: false, status: 502, message: "The page couldn't be transcribed. Please try again." };
   }
 }

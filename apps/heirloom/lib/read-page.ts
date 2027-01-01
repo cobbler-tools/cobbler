@@ -1,7 +1,7 @@
 // Read one kept page: the transcribe step of the core pipeline. Server-side only.
 // One function for every caller, so the caps and refunds are one piece of code:
-// the read route (a person: "Try reading again", the next-visit pick-up) and, later, the
-// queue consumer (docs/plans/background-reading.md).
+// the read route (a person: "Try reading again", the next-visit pick-up) and the queue
+// consumer (custom-worker.ts, through app/api/internal/read-page).
 // Template-agnostic: the page's template supplies the prompt, the JSON schema and the shape check.
 // No image comes in here: the page's model copy is already in private storage.
 // 1. Claim the page for reading (lib/library.ts). One statement, so a page is never read
@@ -80,8 +80,9 @@ export async function readKeptPage(ownerId: number, pageId: string, ipHash: stri
 
     const result = await transcribePage(template, Buffer.from(bytes), "image/jpeg");
     if (!result.ok) {
-      // The model was only busy: the page waits and is tried again later.
-      if (result.status === 429) {
+      // The model was only busy (rate limit, overloaded, a problem on its side, a dropped
+      // connection): nothing is wrong with the page, so it waits and is tried again later.
+      if (result.busy) {
         outcome = "waiting";
         return { status: "waiting", why: "busy-model" };
       }

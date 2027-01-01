@@ -4,7 +4,24 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "heirloom",
-  "main": ".open-next/worker.js",
+  // The site (OpenNext's generated worker) wrapped to add the queue consumer.
+  "main": "./custom-worker.ts",
+  // Reading kept pages in the background (docs/plans/background-reading.md). This Worker
+  // both sends to the queue (at upload) and reads from it, one page per message, two at once.
+  // No dead-letter queue: a page whose message runs out of retries stays "waiting" and is
+  // picked up on a later visit. The queue must exist before a deploy that names it.
+  "queues": {
+    "producers": [{ "queue": "heirloom-reading", "binding": "READING_QUEUE" }],
+    "consumers": [
+      {
+        "queue": "heirloom-reading",
+        "max_batch_size": 1,
+        "max_batch_timeout": 0,
+        "max_retries": 3,
+        "max_concurrency": 2
+      }
+    ]
+  },
   "compatibility_date": "2026-12-29",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "assets": {

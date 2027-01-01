@@ -81,7 +81,8 @@ D only needs the held tap while photos are uploading.
    | the handler threw, or any answer that is not one of the above (a 404 from the guard, non-JSON, a 5xx) | retry after 240 s | as it is; a cut-off `reading` is claimable after 3 min |
    | retries used up | dropped (no dead-letter queue) | waiting; the fallback takes it |
 
-   Only a recognised outcome is ever acked.
+   Only a recognised outcome is ever acked, with one exception: a message that is not in
+   the expected shape is acked and logged, since it could never be read.
 8. **Upload enqueues.** `app/api/library/pages/route.ts`, after `keepPage` succeeds:
    send the message through the `READING_QUEUE` binding (read with
    `getCloudflareContext`, like `lib/db.ts`). The answer gains
@@ -185,12 +186,20 @@ D only needs the held tap while photos are uploading.
 - Telling the person by email when a large pick has been read.
 - `max_concurrency` and the retry delays are first guesses.
 - From the review of change A:
-  - With no SDK retries, a model that is overloaded (529), answers 5xx or drops the
-    connection now ends at once as "Needs a look", where the SDK used to try twice more.
-    The queue could treat those as "busy" and retry them itself.
+  - (Done in change B.) With no SDK retries, an overloaded model, a 5xx or a dropped
+    connection ended at once as "Needs a look".
   - A call cut off at 90 s ends as "Needs a look" with the page given back, though the
     call may still be billed. Its log line says "could not reach the model", not that it
     was cut off.
+- From the review of change B:
+  - Until change C, the browser still reads pages itself, and a busy model now answers
+    "waiting", which pauses reading for the rest of that run of uploads (before, only
+    that page said "Needs a look"). The pages are read on the next visit. Gone with C.
+  - A busy outcome is refunded in full. A connection dropped after the request was sent,
+    or a 5xx after the model had worked, may still be billed: up to 4 such calls per
+    message (first delivery and 3 retries), bounded but uncounted.
+  - 408 and 499 from the model end as "Needs a look"; 408 could count as busy.
+  - On the dev server, OPTIONS on the internal route gets Next's automatic 204.
 - Storing why a page waits (a column), if reading today's count proves too coarse.
 
 ## Progress
@@ -202,5 +211,26 @@ D only needs the held tap while photos are uploading.
   cases were checked in a rolled-back transaction. Reviewed: minor (every exit of the
   route answers as before; points in Later). **No model call was made**: Roger reads one
   made-up page to see a read still works with the new limit.
-- Next: change B, once Roger has committed A and says go. Before deploying B, Roger
-  creates the queue (see Setup).
+- Change A committed (b982c9d). The queue `heirloom-reading` exists (Roger).
+- Roger, 2027-01-01, added to B: an overloaded model, a 5xx from the model and a dropped
+  connection are "busy" (page back to waiting, the queue retries after 60 s), not "Needs
+  a look", which is only for a real problem with the page.
+- Change B done, not yet committed:
+  - `custom-worker.ts` (the Worker's `main`), `lib/internal-call.ts` (the token set, the
+    path check, the message shape, outcome → ack or retry),
+    `app/api/internal/read-page/route.ts`, `wrangler.jsonc` (`main`, `queues`).
+  - `lib/transcribe.ts`: failures say whether the model was only `busy` (rate limit,
+    5xx incl. overloaded, dropped connection). The 90 s cut-off stays "Needs a look":
+    that call may have been billed, and a busy outcome is refunded in full.
+  - typecheck, test and build passed. Checked with a script: the path check (encoded,
+    twice encoded, case, backslash, doubled slashes), outcome → ack/retry, the token set.
+    On the dev server the internal route answers 404 to POST and GET, with and without
+    a made-up header. Reviewed: minor (points in Later).
+  - **Not verified, Roger's `cf:preview`:** the bundle builds with the new `main`; the
+    site loads; `/api/internal/read-page` and `/api/%69nternal/read-page` are 404 from
+    the browser; `strip-bundled-env` still finds its file. The queue path itself (OpenNext
+    called from `queue()`, `globalThis` shared, the header passed through) can only be
+    seen with a message: send `{"pageId":"<a waiting page's id>","ownerId":<its owner's
+    email id>,"ipHash":"<64 hex characters>"}` as JSON from the queue's dashboard page or
+    wait for change C. If the read answers 404 there, stop and ask (as planned).
+- Next: change C, once Roger has committed B and says go.
