@@ -20,6 +20,8 @@
 //    "Open it" or "Add it again". Neither holds up the rest.
 // 4. Cards: photos still on their way sit on top; below them every kept page, newest first,
 //    with where it stands (waiting, reading, needs a look) or, once read, its recipes.
+// 4b. A page that turned out to be of another kind (a letter, a snapshot) is kept and says
+//    so gently, with "Remove" offered. It is not read again.
 // 5. The list follows along: this tab re-reads it after each step, and while any page is
 //    being read somewhere else (another tab or device) it looks again every few seconds.
 // 6. If the day's reading runs out, the rest of the pick is still uploaded and waits, and a
@@ -39,6 +41,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Fragment, useEffect, useRef, useState } from "react";
 import type { PageStatus } from "../../lib/library";
+import type { PageLook } from "../../lib/pages";
 import { hashFile, makeCopies } from "../../lib/photo-copies";
 import { readAnchor } from "../../lib/read-anchor";
 import { useLeaveWarning } from "../use-auto-save";
@@ -51,6 +54,7 @@ export type LibraryPage = {
   pageId: string;
   savedAt: string; // ISO date
   status: PageStatus;
+  looksLike: PageLook | null; // for a page set aside: what the read said it looks like
   recipes: LibraryDocument[]; // its documents that are not part of a joined document
   // Every document on it is part of a joined document: it is shown on that document's
   // card, not on one of its own.
@@ -102,7 +106,19 @@ type Job = { kind: "photo"; key: string; copy: boolean } | { kind: "read"; pageI
 const HEADING_ID = "recipes-heading";
 const WATCH_EVERY_MS = 5000;
 
-const STATUS_WORDS: Record<Exclude<PageStatus, "ready">, string> = {
+// A page set aside: read, and found to be of a kind Heirloom does not read yet, or not a
+// written page at all. It is kept either way. These are the core's words, not a template's:
+// they name the kinds a page can look like (lib/pages.ts).
+const LOOKS_WORDS: Record<PageLook, string> = {
+  letter: "This looks like a letter. It's kept safe; Heirloom will read letters soon.",
+  journal: "This looks like a journal page. It's kept safe.",
+  list: "This looks like a list. It's kept safe.",
+  photo: "This looks like a photograph. It's kept safe.",
+  screen: "This doesn't look like a family page.",
+  other: "Heirloom isn't sure what kind of page this is. It's kept safe.",
+};
+
+const STATUS_WORDS: Record<Exclude<PageStatus, "ready" | "set_aside">, string> = {
   waiting: "Waiting to be read",
   reading: "Reading…",
   needs_look: "Needs a look",
@@ -603,7 +619,19 @@ export function Library({ pages, joined, templateId }: LibraryProps) {
                     <p className="picker-hint">
                       Saved <LocalDate iso={page.savedAt} />
                     </p>
-                    {status !== "ready" && <p className="page-card-status">{STATUS_WORDS[status]}</p>}
+                    {status !== "ready" && status !== "set_aside" && (
+                      <p className="page-card-status">{STATUS_WORDS[status]}</p>
+                    )}
+                    {/* Set aside: said gently, with Remove offered and nothing pushed. No
+                        "Try reading again": it was read, and would read the same. */}
+                    {status === "set_aside" && (
+                      <>
+                        <p className="picker-hint">{LOOKS_WORDS[page.looksLike ?? "other"]}</p>
+                        <div className="picker-actions">
+                          <RemovePage pageId={page.pageId} focusAfter={HEADING_ID} />
+                        </div>
+                      </>
+                    )}
                     {status === "ready" && page.recipes.length > 0 && (
                       <p className="page-card-status phone-only">Ready</p>
                     )}

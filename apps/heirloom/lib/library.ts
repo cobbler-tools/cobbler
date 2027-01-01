@@ -23,6 +23,7 @@ import {
 } from "./limits";
 import { DEFAULT_KEEPSAKE_STYLE } from "./keepsake-styles";
 import { deleteOriginal, modelCopyKey, originalKey, putOriginal, thumbnailKey } from "./originals";
+import { asPageLook, type PageLook } from "./pages";
 import {
   documentTitle,
   fromSavedFields,
@@ -67,7 +68,10 @@ async function refusalFor(sql: postgres.Sql | postgres.TransactionSql, ownerId: 
 
 // ── Library first: keep, then read ───────────────────────────────────────────
 
-export const PAGE_STATUSES = ["waiting", "reading", "ready", "needs_look"] as const;
+// "set_aside": read, and found to hold no document of its template's kind (a letter among
+// recipes, a snapshot). It is kept, with what it looks like, and not read again until its
+// kind can be read (sql/007_page_set_aside.sql). "needs_look" is for reads that went wrong.
+export const PAGE_STATUSES = ["waiting", "reading", "ready", "needs_look", "set_aside"] as const;
 export type PageStatus = (typeof PAGE_STATUSES)[number];
 
 // Anything unexpected in the column counts as ready: the page is shown as it always was.
@@ -222,6 +226,25 @@ export async function endReading(ownerId: number, pageId: string, status: "waiti
   }
 }
 
+// A read that found no document of the page's kind: keep the page, set aside, with what it
+// looks like. Only a page still "reading" is changed. False if nothing was changed (the
+// page was removed meanwhile, or the database could not be reached).
+export async function setPageAside(ownerId: number, pageId: string, looksLike: PageLook): Promise<boolean> {
+  try {
+    const sql = getDb();
+    if (!sql) return false;
+    const changed = await sql`
+      update pages set status = 'set_aside', looks_like = ${looksLike}, status_at = now()
+      where id = ${pageId} and owner = ${ownerId} and status = 'reading'
+      returning id
+    `;
+    return changed.length > 0;
+  } catch {
+    console.error("library: could not set a page aside");
+    return false;
+  }
+}
+
 // Save what the model read on a page, and mark the page ready.
 // `documents` have passed the template's shape check (lib/transcribe.ts). Each becomes one
 // recipe, built the same way the browser used to build it: the writer's words as "written",
@@ -288,7 +311,7 @@ export type DeletePageResult = { ok: true } | { ok: false; reason: "not-found" |
 // Thrown inside the transaction to undo it when the page turns out to have recipes.
 class HasRecipes extends Error {}
 
-// Delete a page that has no recipes (one that is waiting or needs a look), and its batch if
+// Delete a page that has no recipes (one that is waiting, needs a look or was set aside), and its batch if
 // that is now empty. A page with recipes goes when its last recipe is deleted (`deleteRecipe`).
 // Database first, then storage: its three files are removed after the transaction commits.
 export async function deletePage(ownerId: number, pageId: string): Promise<DeletePageResult> {
@@ -515,6 +538,7 @@ export type SavedPageCard = {
   pageId: string;
   savedAt: Date;
   status: PageStatus;
+  looksLike: PageLook | null; // for a page set aside: what the read said it looks like
   batchId: string; // the pick it was uploaded in
   positionInBatch: number; // and its place in that pick
   recipes: SavedPageDocument[];
@@ -547,13 +571,13 @@ export async function listSavedPages(ownerId: number): Promise<SavedPageCard[] |
   try {
     const rows = await sql<
       {
-        page_id: string; saved_at: Date; status: string;
+        page_id: string; saved_at: Date; status: string; looks_like: string | null;
         id: string | null; title: string | null; template: string | null;
         part_of: string | null; part_order: number | null;
         batch_id: string; position_in_batch: number; entry: unknown; fields: unknown;
       }[]
     >`
-      select pages.id as page_id, pages.created_at as saved_at,
+      select pages.id as page_id, pages.created_at as saved_at, pages.looks_like,
              pages.batch_id, pages.position_in_batch,
              case when pages.status = 'reading' and pages.status_at < now() - ${READING_TIMEOUT}::interval
                   then 'waiting' else pages.status end as status,
@@ -573,6 +597,7 @@ export async function listSavedPages(ownerId: number): Promise<SavedPageCard[] |
       if (card?.pageId !== row.page_id) {
         card = {
           pageId: row.page_id, savedAt: row.saved_at, status: asPageStatus(row.status),
+          looksLike: asPageLook(row.looks_like),
           batchId: row.batch_id, positionInBatch: row.position_in_batch, recipes: [],
         };
         cards.push(card);

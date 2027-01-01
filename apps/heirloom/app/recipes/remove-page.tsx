@@ -1,6 +1,6 @@
 "use client";
 
-// "Remove" on a kept page that has no recipes yet (waiting, or needs a look).
+// "Remove" on a kept page that has no recipes yet (waiting, needs a look, or set aside).
 // 1. Ask first, saying the photo goes too.
 // 2. DELETE /api/library/pages/<id>. The server checks the owner.
 // 3. On success, move focus to the page heading (this button is about to disappear) and

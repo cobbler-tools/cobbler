@@ -262,6 +262,14 @@ photo on its way, and nothing else.
   - After "Add it again", a card shows its earlier picture while it waits its turn.
   - The link to one document on a page of several is now live (`readHref`); the small
     drift once pictures load, noted under change A, is not yet dealt with.
+- Set-aside pages are not read again. When a template for their kind exists (a letter
+  template, say), a change is needed to read the pages whose `looks_like` is that kind,
+  from the copies already kept: `claimPageForReading` does not claim `set_aside` today.
+- A set-aside page counts toward the account's saved pages like any other.
+- From the review of "pages of another kind":
+  - True before this change too: a read that ends in "Needs a look" after the model call
+    is refunded in full, global total included, so "Try reading again" on such a page is
+    a paid call that counts against nothing.
 - The held tap covers links, not "Sign out" (a button) or the browser's back button.
 - No icon on the camera button: words only, as everywhere in the app.
 - Reading with no page open at all still waits for Queues (as noted in `library.tsx`).
@@ -306,4 +314,36 @@ photo on its way, and nothing else.
   template's kind say what they look like ("This looks like a letter…"). NOT started: it
   needs a schema change (`pages` has no `source` column, and the status check allows four
   values) and a decision on the free-page cap. SQL and question put to Roger; waiting.
-- Next: that addition once Roger answers; then change D.
+- Change C committed and deployed (485a13c); Roger tested it on his phone.
+- Roger's decisions on the addition (2026-12-31): a plain text column, `pages.looks_like`
+  (not jsonb); `drop constraint if exists` for the status check; a set-aside read gives the
+  page back to the person but still counts toward the global daily ceiling; its own change.
+- "Pages of another kind" is done, not yet committed:
+  - `sql/007_page_set_aside.sql`: `looks_like`, and status `set_aside`. Run on the local
+    database (twice, to show it is safe to repeat). **Roger runs it in Neon before
+    deploying this change**: the list reads `looks_like`.
+  - `lib/pages.ts`: the kinds (letter, journal, list, photo, screen, other).
+  - `lib/transcribe.ts`: the answer may hold no documents and a `looksLike`; one more
+    paragraph in the prompt. A kind with its own template is never offered for that
+    template's pages. The model is unchanged.
+  - `lib/free-pages.ts`: `returnPageToPerson` moves the page from the person's row to
+    `email:set-aside`, which the global total counts.
+  - `lib/library.ts`: `setPageAside`; the list carries `looksLike`.
+  - `app/api/library/pages/[id]/read/route.ts`: sets the page aside, answers `set_aside`.
+  - `app/recipes/library.tsx`, `page.tsx`: the gentle line and Remove on the card (phone
+    and desktop); no "Try reading again".
+  - typecheck, test and build passed; the new statements were checked in a rolled-back
+    transaction. **No page has been read with the new prompt**: a read is a paid model
+    call, so that check is Roger's (a made-up letter, a screenshot, and a made-up recipe
+    to see that recipes are still read as before).
+  - Reviewed: blocker, one, fixed: the prompt could have set aside a page that is only
+    part of a document (ingredients only, steps only), with no way back but Remove. The
+    prompt now says such a page holds a document, and "when in doubt, it is one". Roger's
+    paid check must include an ingredients-only page and a steps-only page. The cap, the
+    route, the SQL and the status handling held up. Minor points are in Later or put to Roger.
+  - Roger's answers after the review (2026-12-31), applied: a set-aside read keeps the
+    network count (only the person's own count is given back); a photograph says "This
+    looks like a photograph. It's kept safe." and only a screen says "This doesn't look
+    like a family page."; journal and list say "It's kept safe." with no "soon" (letters
+    keep it). typecheck and build passed after these.
+- Next: change D, once Roger has committed this and says go.

@@ -1,4 +1,4 @@
-// Remove one kept page that has no recipes yet (one that is waiting or needs a look).
+// Remove one kept page that has no recipes yet (one that is waiting, needs a look or was set aside).
 // A page with recipes goes when its last recipe is deleted (api/library/recipes/[id]).
 // 1. Signed-in visitors only. The owner is the session's email id, never a value from the request.
 // 2. An id that is not a uuid, or a page that is not this owner's: 404, the same answer as

@@ -2,6 +2,10 @@
 // A page is reserved (counted) just before the model call and refunded if the
 // transcription fails, so only successful pages end up counted, and a burst of
 // simultaneous requests cannot slip past the limit.
+// A page that was read and set aside (it is of another kind) is given back to the
+// person but stays in the day's global total, under SET_ASIDE_KEY, and in the network's
+// count: the model call was paid for, and setting pages aside must never be a way past
+// the global ceiling, nor a way for one account to use it all up.
 // Each page counts in `free_pages` against the verified email ("email:<id>") and,
 // on the free plan, also against the network address ("ip:<hash>", the backstop).
 // The email's plan decides its daily limit. It is read from the database inside the
@@ -120,6 +124,38 @@ export async function reservePage(emailId: number, ipHash: string): Promise<Rese
     if (error instanceof NetworkLimitReached) return { ok: false, reason: "network" };
     console.error("free-pages: could not reach the database to reserve a page");
     return { ok: false, reason: "unavailable" };
+  }
+}
+
+// Counted in the day's global total (which sums every "email:" row) but nobody's own
+// allowance: an email's own key is "email:<number>", so this can never be one.
+const SET_ASIDE_KEY = "email:set-aside";
+
+// Give a reserved page back to the person after a read that set the page aside, while
+// keeping it in the day's global total. One transaction, so the total never dips: the
+// page moves from the person's row to the set-aside row. If this fails the page stays
+// counted against the person, which errs on the side of the cap.
+export async function returnPageToPerson(emailId: number): Promise<void> {
+  try {
+    const sql = getDb();
+    if (!sql) return;
+    await sql.begin(async (tx) => {
+      const moved = await tx`
+        update free_pages set pages = pages - 1
+        where day = (now() at time zone 'utc')::date and visitor = ${`email:${emailId}`} and pages > 0
+        returning pages
+      `;
+      if (moved.length === 0) return; // nothing was counted for them, so there is nothing to move
+      await tx`
+        insert into free_pages (day, visitor, pages)
+        values ((now() at time zone 'utc')::date, ${SET_ASIDE_KEY}, 1)
+        on conflict (day, visitor) do update set pages = free_pages.pages + 1
+      `;
+      // The network's count is kept (where the plan has that backstop): it is what stops
+      // one account from spending the whole day's reading on pages that get set aside.
+    });
+  } catch {
+    console.error("free-pages: could not return a set-aside page; it stays counted");
   }
 }
 
