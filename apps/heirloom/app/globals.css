@@ -424,6 +424,15 @@ main:has(.keepsake) { max-width: 84rem; }
 .zoom-region img { display: block; max-width: none; height: auto; user-select: none; }
 .zoom-region:focus-visible { outline: 3px solid var(--keepsake-ink); outline-offset: 2px; }
 
+/* Several originals (a document written over more than one page): one at a time, or all
+   in a row that scrolls sideways. On the keepsake page, so paper colours and spacing only. */
+.gallery-choice { display: inline-flex; align-items: center; gap: calc(var(--space-1) / 2); font-family: var(--font-ui); font-size: 0.85rem; }
+.gallery-choice input { accent-color: var(--keepsake-accent); }
+.gallery-choice input:focus-visible { outline: 3px solid var(--keepsake-ink); outline-offset: 2px; }
+.gallery-page[data-shown="false"] { display: none; }
+.gallery-pages-side { display: flex; align-items: flex-end; gap: var(--space-2); overflow-x: auto; padding-bottom: var(--space-1); }
+.gallery-pages-side .gallery-page { flex: 0 0 calc((100% - var(--space-2)) / 2); min-width: 0; }
+
 /* Small buttons: zoom controls */
 .zoom-controls button {
   padding: calc(var(--space-1) / 2) var(--space-1);
@@ -986,6 +995,10 @@ h1:focus-visible,
   .keepsake-style-original-first { font-size: 9.5pt; }
   .keepsake-screen { display: block; margin-top: 0; }
   .keepsake-original { break-inside: avoid; }
+  /* Several originals: the first page prints, whatever is shown on screen. */
+  .gallery-pages { display: block; overflow: visible; padding: 0; }
+  .gallery-page { display: none; }
+  .gallery-page:first-child { display: block; }
   /* The original prints whole, whatever the zoom on screen. */
   .zoom-region { max-height: none; overflow: visible; border: 0; }
   .zoom-region img { width: 100% !important; max-height: 60vh; object-fit: contain; object-position: top; }

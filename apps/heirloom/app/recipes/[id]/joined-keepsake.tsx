@@ -186,8 +186,10 @@ export function JoinedKeepsake({ data }: { data: JoinedDocumentData }) {
         nouns={nouns}
         words={template.words}
         onChange={change}
-        imageUrl={`/api/library/pages/${firstPage.pageId}/image`}
-        imageName={firstPage.imageName || "saved page"}
+        images={data.pages.map((page) => ({
+          url: `/api/library/pages/${page.pageId}/image`,
+          name: page.imageName || "saved page",
+        }))}
         styleId={picked ?? saved[firstPage.pageId].styleId}
         onStyleChange={setPicked}
         save={{

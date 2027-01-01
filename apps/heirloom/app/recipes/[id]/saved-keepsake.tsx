@@ -64,8 +64,7 @@ export function SavedKeepsake({ page, focusRecipeId }: { page: SavedPageData; fo
         nouns={template.multiple ?? { one: "document", many: "documents" }}
         words={template.words}
         onChange={setDocuments}
-        imageUrl={`/api/library/pages/${page.pageId}/image`}
-        imageName={page.imageName || "saved page"}
+        images={[{ url: `/api/library/pages/${page.pageId}/image`, name: page.imageName || "saved page" }]}
         styleId={styleId}
         onStyleChange={setStyleId}
         save={{

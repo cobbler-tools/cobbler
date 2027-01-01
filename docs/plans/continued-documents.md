@@ -64,7 +64,22 @@ Progress
   not yet have the six points the reviewer raised on the plan: my edit that settled them
   was blocked. They are in "Change 5" below, marked, and touch 5b and 5d only. To be read
   by Roger before 5b is built.
-- Step 5b is written and waits for Roger's review and commit: opening a joined document
+- Step 5c is written and waits for Roger's review and commit: a joined document shows
+  every page's original, one at a time (Previous page / Next page, "Page 2 of 3") or
+  side by side in a row that scrolls sideways, each with its own zoom.
+  - Files: app/page-gallery.tsx (new), app/page-zoom.tsx (a page name for its labels;
+    the hint can be left out), app/keepsake-screen.tsx (imageUrl / imageName became
+    images; "The original" or "The originals"), app/recipes/[id]/saved-keepsake.tsx,
+    app/recipes/[id]/joined-keepsake.tsx, app/globals.css.
+  - A single page shows and prints exactly as before. Print for several pages is 5d:
+    until then only the first page's image prints.
+  - pnpm typecheck, pnpm test (146 and 69 checks) and pnpm build pass. Not run: the
+    screen in a browser.
+  - Values with no token, all as already used on the keepsake page: font-size 0.85rem
+    and var(--font-ui) on the "Side by side" label; the 3px outline with 2px offset.
+  - Reviewed once: minor, no blockers. Its points are Later 35 to 38.
+- Step 5b is committed (64a8603) and tested by Roger: one text, edits land on their own
+  page and survive separate and rejoin. As written then: opening a joined document
   shows one title and one continuous text, saved back to each row. R1 to R6 were approved
   by Roger (2026-12-31) before it was built.
   - Files: lib/joined.ts (new: composeParts, splitParts), lib/joined.test.mjs (new, 67
@@ -289,6 +304,14 @@ Later (minor points left by the third review of change 1; not fixed, by Roger's 
 33. (5b) The line shown when a joined document cannot be opened as one says "My recipes".
 34. (5b) A part whose row names no page makes the joined document answer "can't be
     opened right now" each time, with no Separate on that screen (My recipes has it).
+35. (5c) The page shown in the gallery is not brought back in range if the list of
+    pages gets shorter while it is open. Cannot happen today: the pages are fixed per load.
+36. (5c) Side by side, each page is half the column with no least width: small in the
+    classic layout and on a phone, before zooming.
+37. (5c) "The originals" prints as the caption while only the first page prints. Goes
+    away with 5d.
+38. (5c) The label "Page shown" on the page count may be read in place of "Page 2 of
+    3" by some screen readers; the "Page 2" line side by side repeats the zoom group's name.
 - The boolean schema type was added in change 2, where it is first used.
 - sql/006_document_parts.sql was written in change 3.
 

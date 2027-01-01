@@ -16,7 +16,9 @@ const ZOOM_STEP = 0.5;
 
 type Drag = { pointerId: number; x: number; y: number; left: number; top: number };
 
-export function PageZoom({ src, alt }: { src: string; alt: string }) {
+// name: set when several pages are shown, so each one's controls say which page they zoom.
+// hint: off where the same line is already shown beside another page.
+export function PageZoom({ src, alt, name, hint = true }: { src: string; alt: string; name?: string; hint?: boolean }) {
   const [zoom, setZoom] = useState(MIN_ZOOM);
   const [dragging, setDragging] = useState(false);
   const frameRef = useRef<HTMLDivElement>(null);
@@ -79,7 +81,7 @@ export function PageZoom({ src, alt }: { src: string; alt: string }) {
 
   return (
     <div className="zoom">
-      <div className="zoom-controls screen-only" role="group" aria-label="Zoom the original page">
+      <div className="zoom-controls screen-only" role="group" aria-label={name ? `Zoom ${name}` : "Zoom the original page"}>
         <button type="button" aria-disabled={atMin} onClick={() => changeZoom(Math.max(MIN_ZOOM, zoom - ZOOM_STEP))}>
           Zoom out
         </button>
@@ -91,14 +93,14 @@ export function PageZoom({ src, alt }: { src: string; alt: string }) {
         </button>
         <output aria-label="Zoom level">{Math.round(zoom * 100)}%</output>
       </div>
-      <p className="picker-hint screen-only">Drag or scroll to move around the page. With the keyboard, use the arrow keys.</p>
+      {hint && <p className="picker-hint screen-only">Drag or scroll to move around the page. With the keyboard, use the arrow keys.</p>}
       {/* Focusable so keyboard users can scroll the zoomed page with the arrow keys. */}
       <div
         ref={frameRef}
         className={dragging ? "zoom-region zoom-region-dragging" : "zoom-region"}
         tabIndex={0}
         role="region"
-        aria-label="Original page. Drag, scroll or use the arrow keys to move around it."
+        aria-label={`Original ${name ?? "page"}. Drag, scroll or use the arrow keys to move around it.`}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={endDrag}

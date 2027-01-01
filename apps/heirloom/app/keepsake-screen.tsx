@@ -9,7 +9,8 @@
 //    "Merge with the ... above" (screen only). After a merge, "Merged. Undo" stands in
 //    the same spot until the next edit. Not offered when either of the two is part of a
 //    joined document (one written over several pages): a line says to separate it first.
-// 2. The keepsake is the transcribed page: the original image (zoomable) once, and every
+// 2. The keepsake is the transcribed page: the original image (zoomable) once, or every
+//    page of a document written over several (see page-gallery.tsx), and every
 //    document found on it (e.g. each recipe) in reading order, each in its own section,
 //    editable in place. Each document stays its own record; only the page shows them together.
 // 3. Documents live in the caller, so switching layout never loses an edit.
@@ -37,7 +38,7 @@ import type { FieldSpec, Layout } from "../lib/templates/types";
 import { FieldList } from "./editable-list";
 import { FieldSections } from "./editable-sections";
 import { EditingContext, FieldHeading, FieldText, MergedNote, type Editing } from "./editable-text";
-import { PageZoom } from "./page-zoom";
+import { PageGallery } from "./page-gallery";
 
 type KeepsakeScreenProps = {
   Layout: Layout;
@@ -46,8 +47,7 @@ type KeepsakeScreenProps = {
   nouns: { one: string; many: string }; // what the template calls them, e.g. "recipe" / "recipes"
   words?: Words; // the template's printed words, per language
   onChange: (documents: ReviewDocument[]) => void;
-  imageUrl: string | null;
-  imageName: string;
+  images: { url: string; name: string }[]; // the original page, or every page the document is written over, in order
   styleId: KeepsakeStyleId;
   onStyleChange: (styleId: KeepsakeStyleId) => void;
   note?: string; // e.g. how many free pages are left
@@ -150,8 +150,7 @@ export function KeepsakeScreen({
   nouns,
   words,
   onChange,
-  imageUrl,
-  imageName,
+  images,
   styleId,
   onStyleChange,
   note,
@@ -446,12 +445,20 @@ export function KeepsakeScreen({
       <article ref={pageRef} className={`keepsake keepsake-style-${styleId}${markAdditions ? " keepsake-additions-marked" : ""}`} aria-label="Keepsake page">
         {/* Always rendered: the original handwriting is part of every keepsake. */}
         <figure className="keepsake-original">
-          {imageUrl ? (
-            <PageZoom src={imageUrl} alt={`The original handwritten page: ${imageName}`} />
+          {images.length > 0 ? (
+            <PageGallery
+              pages={images.map((image, index) => ({
+                src: image.url,
+                alt:
+                  images.length > 1
+                    ? `The original handwritten page ${index + 1} of ${images.length}: ${image.name}`
+                    : `The original handwritten page: ${image.name}`,
+              }))}
+            />
           ) : (
             <p className="preview-fallback">This browser can&apos;t show the original page.</p>
           )}
-          <figcaption>The original</figcaption>
+          <figcaption>{images.length > 1 ? "The originals" : "The original"}</figcaption>
         </figure>
         <div className="keepsake-typed">
           {documents.map((document, index) => (
