@@ -75,7 +75,7 @@ export async function sendSignIn(email: string, code: string, token: string): Pr
     console.error("email: RESEND_API_KEY or EMAIL_FROM is not set");
     return false;
   }
-  if (!link) console.error("email: APP_URL is not set to an https address, so the email carries the code only");
+  if (!link) console.error("email: APP_URL is not set to an address lib/app-url.ts accepts, so the email carries the code only");
 
   try {
     const response = await fetch("https://api.resend.com/emails", {
