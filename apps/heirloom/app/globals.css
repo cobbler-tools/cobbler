@@ -586,68 +586,134 @@ h1:focus-visible,
 .layout-thumb-modern { grid-template-rows: 2fr 3fr; }
 .layout-thumb-original-first { grid-template-columns: 3fr 2fr; }
 
-/* "My recipes": one card per saved page, its recipes inside. */
-.page-cards { list-style: none; margin: 0; padding: 0; }
-.page-card {
+/* "My recipes": a compact list. One row per document: a small square picture and its
+   title. Rows in motion (on top) and pages set aside (the closed group underneath) also
+   carry a status line and buttons. */
+.library-rows { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--md-sys-color-outline-variant); }
+.library-row {
+  position: relative; /* the title's link is stretched over the whole row */
   display: flex;
   gap: var(--space-2);
   align-items: flex-start;
-  margin-bottom: var(--space-2);
-  padding: var(--space-2);
-  border: 1px solid var(--md-sys-color-outline-variant);
-  border-radius: var(--md-sys-shape-corner-medium);
-  background: var(--md-sys-color-surface);
+  padding: var(--space-1);
+  border-bottom: 1px solid var(--md-sys-color-outline-variant);
 }
-.page-card-thumb {
-  flex: 0 0 6rem;
-  width: 6rem;
-  height: 8rem;
+/* A page was just set aside: a short line above the list, with a link that opens "Other
+   pages" and "Dismiss". The words' paragraph is always there (it is what speaks), so it
+   takes no room when empty. */
+.library-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-2);
+  margin: 0 0 var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--md-sys-shape-corner-small);
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+}
+.library-note-words { margin: 0; }
+.library-note a { color: inherit; text-decoration: underline; }
+.library-note a:focus-visible {
+  outline: var(--md-sys-state-focus-indicator-thickness) solid var(--md-sys-color-secondary);
+  outline-offset: var(--md-sys-state-focus-indicator-outer-offset);
+  border-radius: var(--md-sys-shape-corner-extra-small);
+}
+.library-note .button { color: inherit; }
+/* Nothing in the main list (only pages set aside): no stray line. */
+.library-rows:empty { display: none; }
+/* "Other pages (N)": pages set aside, in a group that starts closed, under the list. */
+.library-other { margin-top: var(--space-3); }
+.library-other summary {
+  padding: var(--space-1);
+  cursor: pointer;
+  border-radius: var(--md-sys-shape-corner-small);
+  color: var(--md-sys-color-on-surface-variant);
+  font: var(--md-sys-typescale-label-large-weight) var(--md-sys-typescale-label-large-size) / var(--md-sys-typescale-label-large-line-height) var(--md-sys-typescale-label-large-font);
+  letter-spacing: var(--md-sys-typescale-label-large-tracking);
+}
+.library-other summary:hover {
+  background: color-mix(in srgb, var(--md-sys-color-on-surface) calc(var(--md-sys-state-hover-state-layer-opacity) * 100%), transparent);
+}
+.library-other summary:focus-visible {
+  outline: var(--md-sys-state-focus-indicator-thickness) solid var(--md-sys-color-secondary);
+  outline-offset: var(--md-sys-state-focus-indicator-outer-offset);
+}
+/* 3rem square: M3's 48dp, which has no token. */
+.library-row-thumb {
+  flex: 0 0 3rem;
+  width: 3rem;
+  height: 3rem;
   object-fit: cover;
   border: 1px solid var(--md-sys-color-outline-variant);
   border-radius: var(--md-sys-shape-corner-small);
 }
-/* A joined document's card: its pages' pictures, two to a row, in the room one picture takes. */
-.page-card-thumbs { flex: 0 0 6rem; display: flex; flex-wrap: wrap; gap: var(--space-1); }
-.page-card-thumbs .page-card-thumb {
-  flex: 0 0 calc((100% - var(--space-1)) / 2);
-  width: calc((100% - var(--space-1)) / 2);
-  height: auto;
-  aspect-ratio: 3 / 4;
+/* A photo on its way has no picture yet: a quiet box holds its place. */
+.library-row-thumb-empty { background: var(--md-sys-color-surface-container-high); }
+.library-row-body { flex: 1 1 auto; min-width: 0; }
+.library-row-title {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--md-sys-color-on-surface);
+  font: var(--md-sys-typescale-title-medium-weight) var(--md-sys-typescale-title-medium-size) / var(--md-sys-typescale-title-medium-line-height) var(--md-sys-typescale-title-medium-font);
+  letter-spacing: var(--md-sys-typescale-title-medium-tracking);
 }
-.page-card-body { flex: 1 1 auto; min-width: 0; }
-.page-card-body .picker-hint { margin: 0 0 var(--space-1); }
-.page-card ol { margin: 0; padding-left: 1.25rem; }
-.page-card li { margin-bottom: calc(var(--space-1) / 2); overflow-wrap: anywhere; }
-.page-card-delete { margin-left: var(--space-1); }
-/* Where a page stands (uploading, reading, waiting, needs a look), and a photo's own name. */
-.page-card-name { margin: 0; overflow-wrap: anywhere; }
-.page-card-status {
+/* Where a row in progress stands (Reading…, Waiting to be read, Needs a look), and on
+   wider screens the day a document was saved. */
+.library-row-status {
   margin: 0;
   color: var(--md-sys-color-on-surface-variant);
   font: var(--md-sys-typescale-label-large-weight) var(--md-sys-typescale-label-large-size) / var(--md-sys-typescale-label-large-line-height) var(--md-sys-typescale-label-large-font);
   letter-spacing: var(--md-sys-typescale-label-large-tracking);
 }
-.page-card .picker-actions { margin: var(--space-1) 0; }
-/* A photo on its way has no picture yet: a quiet box holds its place. */
-.page-card-thumb-empty { background: var(--md-sys-color-surface-container-high); }
-/* "Add photos", above the cards. */
+/* A joined document's pages: two small sheets and their number, beside the title. */
+.library-row-pages {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--space-1) / 2);
+  vertical-align: middle;
+  color: var(--md-sys-color-on-surface-variant);
+  font: var(--md-sys-typescale-label-large-weight) var(--md-sys-typescale-label-large-size) / var(--md-sys-typescale-label-large-line-height) var(--md-sys-typescale-label-large-font);
+  letter-spacing: var(--md-sys-typescale-label-large-tracking);
+}
+.library-row-pages svg {
+  width: var(--md-sys-typescale-label-large-line-height);
+  height: var(--md-sys-typescale-label-large-line-height);
+}
+/* Tap the row to open: the title's link covers the row. The row shows the hover tint and
+   the focus ring, since the link's own box is only its words. */
+.library-row-title a::after { content: ""; position: absolute; inset: 0; }
+.library-row-title a:focus-visible { outline: none; }
+.library-row:has(.library-row-title a:hover) {
+  background: color-mix(in srgb, var(--md-sys-color-on-surface) calc(var(--md-sys-state-hover-state-layer-opacity) * 100%), transparent);
+}
+.library-row:has(.library-row-title a:focus-visible) {
+  outline: var(--md-sys-state-focus-indicator-thickness) solid var(--md-sys-color-secondary);
+  outline-offset: calc(-1 * var(--md-sys-state-focus-indicator-thickness));
+}
+/* Anything else to press or read on a row sits above that link. */
+.library-row .button,
+.library-row .picker-actions,
+.library-row .picker-error,
+.library-row .continuation { position: relative; z-index: 1; }
+.library-row .picker-actions { margin: var(--space-1) 0 0; }
+.library-row .picker-error { font-size: var(--md-sys-typescale-body-small-size); }
+.library-row-end { flex: 0 0 auto; }
+.page-card-delete { margin-left: var(--space-1); }
+/* "Add photos", above the list. */
 .add-photos { margin: 0 0 var(--space-3); }
 .add-photos-notice { margin: var(--space-1) 0 0; }
-.page-card .picker-error { font-size: var(--md-sys-typescale-body-small-size); }
 
 /* Curating (delete, the join question, "Separate them") is for wider screens: these sit
    in a wrapper that takes no part in the layout there, and .desktop-only hides on a phone. */
 .curate-tools { display: contents; }
-/* On a phone: the picture opens the read view, and everything to tap is finger-sized
-   (3rem: M3's 48dp touch target, which has no token). */
-.page-card-thumb-link { flex: 0 0 6rem; display: block; }
-.page-card-thumb-link .page-card-thumb { display: block; }
+/* On a phone everything to press is finger-sized (3rem: M3's 48dp touch target, which has
+   no token); a row is at least that tall through its picture. */
 @media screen and (max-width: 44rem) {
-  .page-card .button,
+  .library-row .button,
   .capture-bar .button { min-height: 3rem; }
-  .page-card a.phone-only { display: inline-flex; align-items: center; min-height: 3rem; }
-  .page-card a.page-card-thumbs.phone-only { display: flex; min-height: 0; }
-  .page-card a.page-card-thumb-link.phone-only { display: block; min-height: 0; }
+  .library-other summary { padding-block: calc((3rem - var(--md-sys-typescale-label-large-line-height)) / 2); }
 }
 
 /* Capture bar: on a phone, the way to add photos, fixed at the bottom in thumb reach.

@@ -219,6 +219,26 @@ D only needs the held tap while photos are uploading.
     stops the remaining fallback tries, though the queue is still retrying those pages.
   - `WATCH_FOR_MS` (library.tsx) must stay longer than `WAITING_LONG` (lib/library.ts);
     only comments hold the two together.
+- A list / grid toggle for My recipes (the compact list is the only view for now).
+- From the review of the compact list:
+  - The row's focus ring and hover tint rely on `:has`; the link's own outline is removed
+    without an `@supports` guard.
+  - A ready page with no document left is a row with its picture and day, nothing to
+    open and no Remove.
+  - A long "couldn't be deleted" line at a row's end can squeeze the title.
+  - Joined rows no longer show the pictures of pages after the first; the Saved date is
+    on wider screens only.
+  - A page set aside right after upload goes from "Reading…" on top into the closed
+    "Other pages" group with nothing said; its gentle line shows only once the group
+    is opened. With only set-aside pages, the screen is "Add photos" and the closed group.
+  - After Remove inside "Other pages", focus goes up to the heading; the group's summary
+    would be nearer while pages remain.
+  - The set-aside line: a second page of the same kind set aside while the line shows
+    changes nothing on screen and is not spoken again; removing the page it speaks of
+    leaves the line while another set-aside page remains; its "Other pages" link is a
+    text-height tap target on a phone.
+  - Comments in `continuation.tsx`, `library.tsx` (1d) and `globals.css` still say "card";
+    `.page-card-delete` could be renamed.
 - Storing why a page waits (a column), if reading today's count proves too coarse.
 
 ## Progress
@@ -295,4 +315,26 @@ D only needs the held tap while photos are uploading.
   tab still watches. Checked: the `waiting_long` expression on six cases in a rolled-back
   transaction (hand-copied, not through the app), typecheck, tests, build. Not checked:
   the browser, or a dropped message end to end.
-- Next: Roger tests D; then merge to main and deploy; then phone-capture D and E.
+- **Added to D at Roger's request (2027-01-01), not committed: My recipes is a compact
+  list.** One row per document (3rem square picture, title, one status line such as
+  "1 page · Ready"), on phone and desktop; a page with no document yet has its own row
+  ("Saved <date>", where it stands, "Try reading again" / "Remove" where needed). The
+  title's link is stretched over the row. `.page-card*` styles became `.library-row*`.
+  Checked: typecheck, tests, build. Not checked: any browser, light or dark.
+- Rows changed at Roger's request (2027-01-01), not committed: a done document's row is
+  its picture and title only (wider screens add "Saved <date>"); a joined document shows
+  a small pages mark with its number (read out as "N pages"); status text and buttons
+  appear only on rows still in progress (uploading, waiting, reading, needs a look, set
+  aside), which are grouped on top until done. D's fallback is committed and merged
+  (`cf4c080`, `623ae11`); this list work sits uncommitted on the branch `compact-list`, recorded here because it
+  began as an addition to D (it has no plan file of its own).
+- Roger confirmed the readings (desktop curation stays on done rows). Changed at his
+  request: pages set aside are no longer on top; they sit under the list in a closed
+  native `<details>`, "Other pages (N)". The top group is only things in motion
+  (uploading, waiting, reading, needs a look). Not committed; not seen in a browser.
+- Added at Roger's request: when a page is set aside while My recipes is open, a line
+  above the list says so ("This looks like a letter. It's kept in Other pages."), seen
+  and spoken alike; "Other pages" in it is a link that opens the group; it stays until
+  the next photo or "Dismiss". Not committed; not seen in a browser or heard in a
+  screen reader.
+- Next: Roger looks at the list on phone and desktop; then phone-capture D and E.
