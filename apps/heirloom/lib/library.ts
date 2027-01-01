@@ -85,6 +85,11 @@ function asPageStatus(value: string): PageStatus {
 // stopped worker): it may be claimed again. It must stay well above that limit, or a page
 // could be claimed, and paid for, a second time while its first call is still running.
 const READING_TIMEOUT = "3 minutes";
+// A page still waiting this long after it was kept has been missed by the background
+// reader (its message was dropped, or there is no queue): the library page then asks for
+// the read itself. Counted from when the page was kept, not from `status_at`, which moves
+// each time a page goes back to waiting.
+const WAITING_LONG = "5 minutes";
 
 // A page's files in private storage. The thumbnail and the model copy are missing on older pages.
 type PageFiles = { image_key: string; thumb_key: string | null; model_key: string | null; batch_id: string };
@@ -554,6 +559,7 @@ export type SavedPageCard = {
   savedAt: Date;
   status: PageStatus;
   looksLike: PageLook | null; // for a page set aside: what the read said it looks like
+  waitingLong: boolean; // listed as waiting, and kept more than WAITING_LONG ago
   batchId: string; // the pick it was uploaded in
   positionInBatch: number; // and its place in that pick
   recipes: SavedPageDocument[];
@@ -587,6 +593,7 @@ export async function listSavedPages(ownerId: number): Promise<SavedPageCard[] |
     const rows = await sql<
       {
         page_id: string; saved_at: Date; status: string; looks_like: string | null;
+        waiting_long: boolean;
         id: string | null; title: string | null; template: string | null;
         part_of: string | null; part_order: number | null;
         batch_id: string; position_in_batch: number; entry: unknown; fields: unknown;
@@ -596,6 +603,9 @@ export async function listSavedPages(ownerId: number): Promise<SavedPageCard[] |
              pages.batch_id, pages.position_in_batch,
              case when pages.status = 'reading' and pages.status_at < now() - ${READING_TIMEOUT}::interval
                   then 'waiting' else pages.status end as status,
+             (pages.status = 'waiting'
+               or (pages.status = 'reading' and pages.status_at < now() - ${READING_TIMEOUT}::interval))
+              and pages.created_at < now() - ${WAITING_LONG}::interval as waiting_long,
              recipes.id, recipes.title, recipes.template, recipes.part_of, recipes.part_order,
              recipes.source->0 as entry,
              case when jsonb_typeof(recipes.source->0->'starts_midway') = 'boolean'
@@ -612,7 +622,7 @@ export async function listSavedPages(ownerId: number): Promise<SavedPageCard[] |
       if (card?.pageId !== row.page_id) {
         card = {
           pageId: row.page_id, savedAt: row.saved_at, status: asPageStatus(row.status),
-          looksLike: asPageLook(row.looks_like),
+          looksLike: asPageLook(row.looks_like), waitingLong: row.waiting_long === true,
           batchId: row.batch_id, positionInBatch: row.position_in_batch, recipes: [],
         };
         cards.push(card);

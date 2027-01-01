@@ -115,6 +115,7 @@ function toLibrary(cards: SavedPageCard[]): { pages: LibraryPage[]; joined: Join
     savedAt: card.savedAt.toISOString(),
     status: card.status,
     looksLike: card.looksLike,
+    waitingLong: card.waitingLong,
     // Every document on it is part of a joined document: the page has no card of its own.
     onlyParts: card.recipes.length > 0 && card.recipes.every((recipe) => recipe.partOf !== null),
     documents: card.recipes.length,

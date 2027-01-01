@@ -1,6 +1,6 @@
 // Read one kept page: the transcribe step of the core pipeline. Server-side only.
 // One function for every caller, so the caps and refunds are one piece of code:
-// the read route (a person: "Try reading again", the next-visit pick-up) and the queue
+// the read route (a person: "Try reading again", the fallback for long-waiting pages) and the queue
 // consumer (custom-worker.ts, through app/api/internal/read-page).
 // Template-agnostic: the page's template supplies the prompt, the JSON schema and the shape check.
 // No image comes in here: the page's model copy is already in private storage.

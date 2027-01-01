@@ -203,10 +203,22 @@ D only needs the held tap while photos are uploading.
 - From the review of change C:
   - A page held back only by the network backstop, or whose message was dropped (no
     model key, retries used up), gets no line: the tab watches for 5 minutes, then
-    "Waiting to be read" stays until the next visit. Change D shortens this.
+    "Waiting to be read" stays until the next visit. Change D shortens this (the watch
+    is now 7 minutes and the tab reads a page itself after 5).
   - `readingUsedUp` is fixed when the list is rendered: it can stay past midnight UTC
     until the next refresh, and a reservation in flight at that moment can hide the
     pick-up for one visit.
+- From the review of change D:
+  - A fallback try can sit behind photo uploads or other reads in the tab; if the queue
+    marks the page "Needs a look" meanwhile, the tab's read (a person's claim) reads it
+    again unasked: one extra paid call, once per page per visit.
+  - In a large upload the tab becomes a third reader beside the queue's two, since late
+    pages pass 5 minutes while their messages are still queued. More chance of a busy
+    model; each page is still paid for once.
+  - One busy-model answer to a fallback try shows the "next time you visit" line and
+    stops the remaining fallback tries, though the queue is still retrying those pages.
+  - `WATCH_FOR_MS` (library.tsx) must stay longer than `WAITING_LONG` (lib/library.ts);
+    only comments hold the two together.
 - Storing why a page waits (a column), if reading today's count proves too coarse.
 
 ## Progress
@@ -274,4 +286,13 @@ D only needs the held tap while photos are uploading.
   confirmed by Roger on the preview. The flag has no config-file key, so a preview
   started any other way than `pnpm cf:preview` rewrites the origin again. Whether the
   installed dev tool (4.177.0) knows the flag is unverified until the first run.
-- Next: Roger tests C on `cf:preview`; then change D, once C is committed and he says go.
+- C committed by Roger; on `cf:preview` the queue read a page with the tab closed (so the
+  token guard, OpenNext's `fetch` from `queue()` and the local queue all work there).
+- **D written (2027-01-01), not committed.** `listSavedPages` marks `waitingLong` (listed
+  as waiting, and kept more than 5 minutes ago); the library page asks for the read of
+  those only, once per page per visit, looked at each time the list is read again.
+  `WATCH_FOR_MS` went from 5 to 7 minutes so a missed page turns long-waiting while the
+  tab still watches. Checked: the `waiting_long` expression on six cases in a rolled-back
+  transaction (hand-copied, not through the app), typecheck, tests, build. Not checked:
+  the browser, or a dropped message end to end.
+- Next: Roger tests D; then merge to main and deploy; then phone-capture D and E.

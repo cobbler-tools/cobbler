@@ -1,5 +1,5 @@
 // Read one kept page, asked for by a signed-in person: "Try reading again", and the pick-up
-// of pages still waiting from an earlier visit.
+// of pages the background reader missed (the library page's fallback).
 // The read itself (claim, free-use cap, model call, save, refunds) is lib/read-page.ts,
 // shared with every other caller. This route only:
 // 1. Refuses early if the server has no model key or the visitor is not signed in.

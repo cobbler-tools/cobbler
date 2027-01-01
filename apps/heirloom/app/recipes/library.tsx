@@ -28,9 +28,11 @@
 // 6. If the day's reading runs out, photos are still uploaded and wait, and a gentle line
 //    says so: the server works that out when it lists the pages (`readingUsedUp`), or
 //    answers it when this tab asked for the read itself.
-// 7. Later: once each time this page is opened, pages still waiting are read one after
-//    another, oldest first, stopping at the first "not yet" (not at all when the day's
-//    reading is used up). Nothing is sent for that: the server reads the copy it kept.
+// 7. Fallback: a page still waiting long after it was kept (the server says which:
+//    `waitingLong`) was missed by the background reader. This tab then asks for its read,
+//    once per page each time this page is opened, oldest first, stopping at the first
+//    "not yet" (not at all when the day's reading is used up). Nothing is sent for that:
+//    the server reads the copy it kept.
 // 8. Warn before the tab is closed while photos are still on their way. Not while pages
 //    are only being read: nothing in this tab would be lost.
 // 9. Continued documents: a document that looks like the rest of another carries a gentle
@@ -58,6 +60,7 @@ export type LibraryPage = {
   savedAt: string; // ISO date
   status: PageStatus;
   looksLike: PageLook | null; // for a page set aside: what the read said it looks like
+  waitingLong: boolean; // waiting, and kept long enough ago that this tab asks for its read
   recipes: LibraryDocument[]; // its documents that are not part of a joined document
   // Every document on it is part of a joined document: it is shown on that document's
   // card, not on one of its own.
@@ -108,9 +111,10 @@ type Job = { kind: "photo"; key: string; copy: boolean } | { kind: "read"; pageI
 
 const HEADING_ID = "recipes-heading";
 const WATCH_EVERY_MS = 5000;
-// Watching stops when nothing in the list has changed for this long: a page that is still
-// waiting then (its turn did not come) is left for the next visit.
-const WATCH_FOR_MS = 5 * 60 * 1000;
+// Watching stops when nothing in the list has changed for this long. It is longer than the
+// server's long wait (WAITING_LONG in lib/library.ts, 5 minutes), so a page the background
+// reader missed is seen to be waiting long, and read, during the same visit.
+const WATCH_FOR_MS = 7 * 60 * 1000;
 
 // A page set aside: read, and found to be of a kind Heirloom does not read yet, or not a
 // written page at all. It is kept either way. These are the core's words, not a template's:
@@ -224,7 +228,7 @@ export function Library({ pages, joined, templateId, readingUsedUp }: LibraryPro
   const batches = useRef(new Map<number, string>()); // pick → the server's batch id
   const readingPaused = useRef(false); // the day's reading ran out during this run
   const readInBackground = useRef(false); // a photo of this run was handed to the background reader
-  const pickedUp = useRef(false); // waiting pages have had their one try for this visit
+  const pickedUp = useRef(new Set<string>()); // long-waiting pages that had their one try this visit
 
   function update(next: Item[]) {
     // A picture whose card is gone (or has a newer picture) gives its memory back.
@@ -287,18 +291,25 @@ export function Library({ pages, joined, templateId, readingUsedUp }: LibraryPro
     return () => document.removeEventListener("visibilitychange", catchUp);
   }, [router]);
 
-  // Pages still waiting from an earlier visit get one try now, oldest first (the list is
-  // newest first). Once per visit: if the answer is "not yet", it is left for the next one.
+  // The fallback: pages the background reader missed (`waitingLong`) get one try each per
+  // visit, oldest first (the list is newest first). If the answer is "not yet", the page is
+  // left for the next visit. Looked at each time the list is read again, so a page that
+  // turns long-waiting while this page is open is read then.
+  const longWaiting = pages
+    .filter((page) => page.waitingLong)
+    .map((page) => page.pageId)
+    .reverse()
+    .join(" ");
   useEffect(() => {
-    if (pickedUp.current) return;
-    pickedUp.current = true;
     // Not when the day's reading is used up: every try would only be told "not yet".
-    const waiting = pages.filter((page) => page.status === "waiting").map((page) => page.pageId).reverse();
-    if (waiting.length === 0 || running.current || readingUsedUp) return;
-    jobs.current.push(...waiting.map((pageId): Job => ({ kind: "read", pageId })));
+    if (!longWaiting || readingUsedUp) return;
+    const fresh = longWaiting.split(" ").filter((pageId) => !pickedUp.current.has(pageId));
+    if (fresh.length === 0) return;
+    for (const pageId of fresh) pickedUp.current.add(pageId);
+    jobs.current.push(...fresh.map((pageId): Job => ({ kind: "read", pageId })));
     void run();
-    // Only when the page is first shown: `pickedUp` makes any later call do nothing.
-  }, []);
+    // `run` is the same work loop on every render; only the list and the day's line matter.
+  }, [longWaiting, readingUsedUp]);
 
   useLeaveWarning(items.some((item) => item.state === "queued" || item.state === "preparing" || item.state === "uploading"));
 
