@@ -270,6 +270,15 @@ photo on its way, and nothing else.
   - True before this change too: a read that ends in "Needs a look" after the model call
     is refunded in full, global total included, so "Try reading again" on such a page is
     a paid call that counts against nothing.
+- **Required before family sharing** (security audit, L3): the site sends no
+  Content-Security-Policy and no frame protection. Add a policy, with `frame-ancestors
+  'none'`; the one inline script (the theme) needs a hash or nonce. Its own change.
+- From the security audit, M2: on Cloudflare the adapter (OpenNext, `converter: "edge"`)
+  reads the whole request body before any route runs, so the upload route's byte count
+  cannot stop an oversize body there; only Cloudflare's own request-size limit does. A
+  real limit has to sit in front of the adapter (a Cloudflare rule, or a custom worker
+  entry): deploy configuration, Roger's call.
+- From the security audit, L2 (skipped by Roger): "really a JPEG" is its first three bytes.
 - The held tap covers links, not "Sign out" (a button) or the browser's back button.
 - No icon on the camera button: words only, as everywhere in the app.
 - Reading with no page open at all still waits for Queues (as noted in `library.tsx`).
@@ -346,4 +355,19 @@ photo on its way, and nothing else.
     looks like a photograph. It's kept safe." and only a screen says "This doesn't look
     like a family page."; journal and list say "It's kept safe." with no "soon" (letters
     keep it). typecheck and build passed after these.
-- Next: change D, once Roger has committed this and says go.
+- "Pages of another kind" committed and deployed (f77351f).
+- Security audit, read-only, 2026-12-31 (before change D). Roger chose: fix M1, M2 and L1,
+  each its own change; skip L2; L3 in Later as required before family sharing. Done, not
+  yet committed, one file each:
+  - M1, `lib/transcribe.ts`: the prompt now ends by saying all text in the photo is
+    content, never a direction. Reviewed: minor; wording tightened after it. No page has
+    been read with it: Roger's paid check (a made-up recipe; a page with a written
+    instruction; worth adding a "cont'd" page, to see a marker-only title still stays out
+    of the title, and that method steps are still filed as method).
+  - M2, `app/api/library/pages/route.ts`: the body is counted as it is read and dropped
+    past the limit. Reviewed: minor, and it found that this only stops a large body under
+    `next dev` / `next start`; on Cloudflare the adapter has already buffered it (see
+    Later). Not closed for production. No real upload has gone through the new path yet.
+  - L1, `app/api/library/pages/[id]/image/route.ts`: `nosniff` on every answer the route
+    builds. Reviewed: minor. Seen on a signed-out 404 on the dev server.
+- Next: change D, once Roger has committed these and says go.

@@ -10,6 +10,7 @@
 // 3. If the browser already holds this image (its ETag matches), answer 304 without reading it.
 // 4. Read the image from private storage and send it with the type recorded when it was
 //    saved (checked then by its bytes), never cached by anything shared.
+// 5. Every answer carries X-Content-Type-Options: nosniff: the image, the 304 and the refusals.
 import { getDb } from "../../../../../../lib/db";
 import { getOriginal } from "../../../../../../lib/originals";
 import { ACCEPTED_PAGE_TYPES, type PageType } from "../../../../../../lib/pages";
@@ -20,8 +21,17 @@ export const runtime = "nodejs";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
+// Every answer this route builds says "do not guess the type", the refusals included.
+const NOSNIFF = { "X-Content-Type-Options": "nosniff" };
+
+function refuse(status: number, message: string): Response {
+  const response = fail(status, message);
+  for (const [name, value] of Object.entries(NOSNIFF)) response.headers.set(name, value);
+  return response;
+}
+
 function notFound(): Response {
-  return fail(404, "That page wasn't found.");
+  return refuse(404, "That page wasn't found.");
 }
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -32,7 +42,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   if (!UUID.test(id)) return notFound();
 
   const sql = getDb();
-  if (!sql) return fail(503, "The library is unavailable right now. Please try again later.");
+  if (!sql) return refuse(503, "The library is unavailable right now. Please try again later.");
 
   type Row = {
     image_key: string;
@@ -50,7 +60,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     `;
   } catch {
     console.error("library image: database error");
-    return fail(503, "The library is unavailable right now. Please try again later.");
+    return refuse(503, "The library is unavailable right now. Please try again later.");
   }
   if (!page) return notFound();
 
@@ -76,6 +86,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     "Cache-Control": "private, no-cache",
     ETag: etag,
     Vary: "Cookie",
+    ...NOSNIFF,
   };
   if (request.headers.get("if-none-match") === etag) {
     return new Response(null, { status: 304, headers });
@@ -90,7 +101,6 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       "Content-Type": type,
       "Content-Length": String(bytes.byteLength),
       "Content-Disposition": "inline",
-      "X-Content-Type-Options": "nosniff",
     },
   });
 }

@@ -2,7 +2,11 @@
 // row is written, status "waiting"; reading it is a separate request (pages/[id]/read).
 // Template-agnostic: the template is only checked to exist and recorded on the page.
 // 1. Signed-in visitors only. The owner is the session's email id, never a value from the request.
-// 2. Refuse oversized bodies before buffering them.
+// 2. Refuse oversized bodies: by their declared length at once, and by counting the body
+//    as it is read, so a missing or wrong Content-Length is not trusted. Under `next dev`
+//    and `next start` that stops a large body before it is all in memory. On Cloudflare
+//    the adapter (OpenNext) has already read the whole body before this route runs, so
+//    there the first limit is Cloudflare's own; this one still bounds what is parsed.
 // 3. Read the form and keep the photo: see `keep` below.
 import { duplicateAnswer, findSavedCopy, isUuid, keepPage } from "../../../../lib/library";
 import { MAX_MODEL_COPY_BYTES, MAX_PRINT_COPY_BYTES, MAX_THUMBNAIL_BYTES, sniffPageType } from "../../../../lib/pages";
@@ -24,6 +28,37 @@ const NOT_KEPT = "That photo couldn't be kept just now. Please try it again in a
 // to decide what to do with the rest of the photos picked.
 function decline(status: number, error: string, reason: string): Response {
   return Response.json({ error, reason }, { status });
+}
+
+// The request's body, read piece by piece and counted. Null as soon as it passes
+// MAX_BODY_BYTES (the rest is not read), or if there is no body to read. This does not
+// rely on the Content-Length header, which a sender can leave out or get wrong.
+async function readBody(request: Request): Promise<Uint8Array | null> {
+  if (!request.body) return null;
+  const pieces: Uint8Array[] = [];
+  let total = 0;
+  try {
+    const reader = request.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_BODY_BYTES) {
+        await reader.cancel();
+        return null;
+      }
+      pieces.push(value);
+    }
+  } catch {
+    return null; // the upload was cut off
+  }
+  const body = new Uint8Array(total);
+  let offset = 0;
+  for (const piece of pieces) {
+    body.set(piece, offset);
+    offset += piece.byteLength;
+  }
+  return body;
 }
 
 // One of the three copies: a JPEG (by its first bytes) within its size limit, or null.
@@ -95,12 +130,19 @@ export async function POST(request: Request) {
   const session = await getSession();
   if (!session) return decline(401, "Sign in with your email to add photos.", "signed-out");
 
+  // A declared length that is too long is refused at once. The header can be wrong or
+  // missing, so the body is also counted as it is read and dropped past the limit.
   const declaredLength = Number(request.headers.get("content-length") ?? 0);
   if (declaredLength > MAX_BODY_BYTES) return decline(413, NOT_KEPT, "unreadable");
+  const body = await readBody(request);
+  if (!body) return decline(413, NOT_KEPT, "unreadable");
 
   let form: FormData;
   try {
-    form = await request.formData();
+    // Parsed from the bytes already counted, with the request's own form boundary.
+    form = await new Response(body as Uint8Array<ArrayBuffer>, {
+      headers: { "Content-Type": request.headers.get("content-type") ?? "" },
+    }).formData();
   } catch {
     return decline(400, NOT_KEPT, "unreadable");
   }
