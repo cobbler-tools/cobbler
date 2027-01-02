@@ -2,8 +2,9 @@
 
 // "My recipes", library first: add photos, and watch each one be kept and read.
 // Template-agnostic: the page says which template new photos are read as.
-// 1. "Add photos": a real <label> + <input type="file" multiple>. Several can be picked at
-//    once; they are taken one after another, in the order picked.
+// 1. "Add photos": a real <input type="file" multiple> whose <label> is drawn as the one
+//    filled button above the list. Several can be picked at once; they are taken one
+//    after another, in the order picked. Its hint is shown only while nothing is kept yet.
 // 1b. On a phone (by width, in globals.css) that input gives way to the capture bar, fixed
 //    at the bottom with two round buttons that show a mark and no words (their names
 //    are for screen readers): in the middle a big filled circle with a camera ("Take a
@@ -31,10 +32,15 @@
 //    title (wider screens add the day it was saved and the curating tools of 1c). The whole row opens
 //    it: its title is the link, stretched over the row (globals.css), so there is one
 //    link per row for keyboards and screen readers. Buttons on a row sit above it.
+// 4a. On a row in motion, "Remove" is in the row's "More" menu (row-menu.tsx), whose
+//    button is named after its row. If removing didn't work, the row itself says so, and
+//    keeps saying it after the menu is closed.
 // 4b. A page that turned out to be of another kind (a letter, a snapshot) is kept and says
 //    so gently, with "Remove" offered. It is not read again. These pages sit at the very
 //    bottom in a closed group of their own, "Other pages (N)" (a native <details>).
-// 4c. When a page is set aside while this page is open, a short line above the list says
+// 4c. One banner slot above the list. On wider screens it carries the gentle notice (6)
+//    when there is one (a phone shows that in the capture bar). Otherwise it carries this:
+//    when a page is set aside while this page is open, a short line above the list says
 //    so ("This looks like a letter. It's kept in Other pages."), seen and spoken alike
 //    (role="status"). "Other pages" in it is a link that opens the group. The line stays
 //    until the next photo is added or "Dismiss" is pressed.
@@ -70,6 +76,7 @@ import { Continuation, JoinedControls } from "./continuation";
 import { DeleteRecipe } from "./delete-recipe";
 import { LocalDate } from "./local-date";
 import { RemovePage } from "./remove-page";
+import { RowMenu } from "./row-menu";
 
 export type LibraryPage = {
   pageId: string;
@@ -237,6 +244,14 @@ export function Library({ pages, joined, templateId, readingUsedUp }: LibraryPro
   const [working, setWorking] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState("");
+  // Rows whose "Remove" didn't work: the line each one shows (4a), by page.
+  const [notRemoved, setNotRemoved] = useState<Record<string, string>>({});
+  function noteNotRemoved(pageId: string, message: string | null) {
+    setNotRemoved((was) => {
+      const { [pageId]: _gone, ...rest } = was;
+      return message ? { ...rest, [pageId]: message } : rest;
+    });
+  }
   // Pages set aside while this page is open (4c): what the line above the list starts
   // with, or null when there is nothing to say.
   const [asideNote, setAsideNote] = useState<{ words: string; many: boolean } | null>(null);
@@ -578,28 +593,22 @@ export function Library({ pages, joined, templateId, readingUsedUp }: LibraryPro
 
   return (
     <>
-      <section className="picker add-photos" aria-labelledby="add-photos-label">
-        {/* Wider screens: the file input, as it has always been. */}
+      <section className="add-photos" aria-label="Add photos">
+        {/* Wider screens: one filled button. It is the label of the file input before it,
+            which is hidden but takes the keyboard (the ring is drawn on the label). */}
         <div className="desktop-only">
-          <label id="add-photos-label" htmlFor="add-photos">
-            Add photos
-          </label>
-          <p id="add-photos-hint" className="picker-hint">
-            Photos or scans of handwritten pages. Pick as many as you like: each one is kept, then read for you.
-          </p>
           <input
             id="add-photos"
+            className="visually-hidden"
             type="file"
             accept="image/*"
             multiple
-            aria-describedby="add-photos-hint"
+            aria-describedby={nothingYet ? "add-photos-hint" : undefined}
             onChange={handlePick}
           />
-          {shownNotice && (
-            <p className="picker-hint add-photos-notice" role="status">
-              {shownNotice}
-            </p>
-          )}
+          <label htmlFor="add-photos" className="button button-filled">
+            Add photos
+          </label>
         </div>
         {/* For both: spoken progress ("Adding 3 photos.", "All done."). */}
         <p className="visually-hidden" aria-live="polite">
@@ -661,28 +670,46 @@ export function Library({ pages, joined, templateId, readingUsedUp }: LibraryPro
         </div>
       </div>
 
-      {/* A page was just set aside (4c). The status paragraph is always here, so its words
-          are spoken when they arrive; "Dismiss" sits outside it and is not read with them. */}
-      <div className={shownAsideNote ? "library-note" : undefined}>
-        <p className="library-note-words" role="status">
+      {/* One banner slot above the list (4c). Both status paragraphs are always here, so
+          their words are spoken when they arrive. */}
+      <div className="library-banner">
+        {/* The gentle notice, on wider screens (a phone shows it in the capture bar). */}
+        <div className={shownNotice ? "library-note desktop-only" : "desktop-only"}>
+          <p className="library-note-words" role="status">
+            {shownNotice}
+          </p>
+        </div>
+        {/* A page was just set aside. With a notice showing, wider screens leave this to
+            the notice; a phone shows it here. "Dismiss" sits outside the status paragraph
+            and is not read with it. */}
+        <div className={shownAsideNote ? (shownNotice ? "library-note phone-only" : "library-note") : undefined}>
+          <p className="library-note-words" role="status">
+            {shownAsideNote && (
+              <>
+                {shownAsideNote.words} {shownAsideNote.many ? "They're" : "It's"} kept in{" "}
+                <a href={`#${OTHER_PAGES_ID}`} onClick={openOtherPages}>
+                  Other pages
+                </a>
+                .
+              </>
+            )}
+          </p>
           {shownAsideNote && (
-            <>
-              {shownAsideNote.words} {shownAsideNote.many ? "They're" : "It's"} kept in{" "}
-              <a href={`#${OTHER_PAGES_ID}`} onClick={openOtherPages}>
-                Other pages
-              </a>
-              .
-            </>
+            <button type="button" className="button button-text" onClick={dismissAsideNote}>
+              Dismiss
+            </button>
           )}
-        </p>
-        {shownAsideNote && (
-          <button type="button" className="button button-text" onClick={dismissAsideNote}>
-            Dismiss
-          </button>
-        )}
+        </div>
       </div>
 
-      {nothingYet && <p>Nothing here yet. Add photos of handwritten pages, and they&apos;ll be kept and read for you.</p>}
+      {nothingYet && (
+        <>
+          <p>Nothing here yet. Add photos of handwritten pages, and they&apos;ll be kept and read for you.</p>
+          <p id="add-photos-hint" className="picker-hint desktop-only">
+            Photos or scans of handwritten pages. Pick as many as you like: each one is kept, then read for you.
+          </p>
+        </>
+      )}
 
       {!nothingYet && (
         <ul className="library-rows">
@@ -737,17 +764,38 @@ export function Library({ pages, joined, templateId, readingUsedUp }: LibraryPro
                     Saved <LocalDate iso={page.savedAt} />
                   </p>
                   <p className="library-row-status">{STATUS_WORDS[status]}</p>
-                  {status !== "reading" && (
+                  {status === "needs_look" && (
                     <div className="picker-actions">
-                      {status === "needs_look" && (
-                        <button type="button" className="button button-tonal" onClick={() => readAgain(page.pageId)}>
-                          Try reading again
-                        </button>
-                      )}
-                      <RemovePage pageId={page.pageId} focusAfter={HEADING_ID} />
+                      <button type="button" className="button button-tonal" onClick={() => readAgain(page.pageId)}>
+                        Try reading again
+                      </button>
                     </div>
                   )}
+                  {/* "Remove" didn't work: said here, on the row, not in its menu. */}
+                  {status !== "reading" && notRemoved[page.pageId] && (
+                    <p className="picker-error" role="alert">
+                      {notRemoved[page.pageId]}
+                    </p>
+                  )}
                 </div>
+                {/* "Remove", out of the way in the row's "More" menu. Not while the page is
+                    being read. These rows have no title yet, so the button is named by
+                    the day the page was saved. */}
+                {status !== "reading" && (
+                  <RowMenu
+                    name={
+                      <>
+                        More for the page saved <LocalDate iso={page.savedAt} />
+                      </>
+                    }
+                  >
+                    <RemovePage
+                      pageId={page.pageId}
+                      focusAfter={HEADING_ID}
+                      onProblem={(message) => noteNotRemoved(page.pageId, message)}
+                    />
+                  </RowMenu>
+                )}
               </li>
             );
           })}

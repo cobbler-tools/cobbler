@@ -46,7 +46,7 @@ export function ThemeToggle() {
   }
 
   return (
-    <button type="button" className="theme-toggle" onClick={handleClick}>
+    <button type="button" className="icon-button theme-toggle" onClick={handleClick}>
       <span className="theme-toggle-to-dark">
         <span className="visually-hidden">Switch to dark theme</span>
         {/* A moon. */}

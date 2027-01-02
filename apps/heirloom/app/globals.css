@@ -229,23 +229,20 @@ h3:not(.keepsake *) {
 .app-bar nav a:hover {
   background: color-mix(in srgb, var(--md-sys-color-primary) calc(var(--md-sys-state-hover-state-layer-opacity) * 100%), transparent);
 }
-.app-bar a:focus-visible,
-.theme-toggle:focus-visible {
+.app-bar a:focus-visible {
   outline: var(--md-sys-state-focus-indicator-thickness) solid var(--md-sys-color-secondary);
   outline-offset: var(--md-sys-state-focus-indicator-outer-offset);
 }
 .app-bar-title:focus-visible { border-radius: var(--md-sys-shape-corner-extra-small); }
 
-/* Theme button, at the end of the bar: a round icon button, 3rem (M3's 48dp touch
-   target, which has no token). A moon while the theme is light, a sun while it is dark:
-   both are in the page, and the class on <html> shows the one that fits, with its name. */
-.theme-toggle {
+/* A round icon button, 3rem (M3's 48dp touch target, which has no token): the theme
+   button, and "More" on a list row. */
+.icon-button {
   flex: 0 0 auto;
   display: grid;
   place-items: center;
   width: 3rem;
   height: 3rem;
-  margin: 0 0 0 auto;
   padding: 0;
   border: 0;
   border-radius: var(--md-sys-shape-corner-full);
@@ -253,15 +250,86 @@ h3:not(.keepsake *) {
   color: var(--md-sys-color-on-surface-variant);
   cursor: pointer;
 }
-.theme-toggle:hover {
+.icon-button:hover {
   background: color-mix(in srgb, var(--md-sys-color-on-surface-variant) calc(var(--md-sys-state-hover-state-layer-opacity) * 100%), transparent);
 }
-.theme-toggle:active {
+.icon-button:active {
   background: color-mix(in srgb, var(--md-sys-color-on-surface-variant) calc(var(--md-sys-state-pressed-state-layer-opacity) * 100%), transparent);
 }
-.theme-toggle svg { display: block; width: 1.5rem; height: 1.5rem; }
+.icon-button svg,
+.account-button svg { display: block; width: 1.5rem; height: 1.5rem; }
+.icon-button:focus-visible,
+.account-button:focus-visible {
+  outline: var(--md-sys-state-focus-indicator-thickness) solid var(--md-sys-color-secondary);
+  outline-offset: var(--md-sys-state-focus-indicator-outer-offset);
+}
+/* Theme button, pushed to the end of the bar (the account button follows it). A moon
+   while the theme is light, a sun while it is dark: both are in the page, and the class
+   on <html> shows the one that fits, with its name. */
+.theme-toggle { margin: 0 0 0 auto; }
 .dark .theme-toggle-to-dark,
 html:not(.dark) .theme-toggle-to-light { display: none; }
+
+/* Account button, last in the bar: a filled 3rem circle with the first letter of the
+   signed-in address (or a person mark). */
+.account-button {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--md-sys-shape-corner-full);
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+  font: var(--md-sys-typescale-title-medium-weight) var(--md-sys-typescale-title-medium-size) / var(--md-sys-typescale-title-medium-line-height) var(--md-sys-typescale-title-medium-font);
+  letter-spacing: var(--md-sys-typescale-title-medium-tracking);
+  cursor: pointer;
+}
+.account-button:hover {
+  background: color-mix(in srgb, var(--md-sys-color-on-secondary-container) calc(var(--md-sys-state-hover-state-layer-opacity) * 100%), var(--md-sys-color-secondary-container));
+}
+.account-button:active {
+  background: color-mix(in srgb, var(--md-sys-color-on-secondary-container) calc(var(--md-sys-state-pressed-state-layer-opacity) * 100%), var(--md-sys-color-secondary-container));
+}
+/* A small menu under its button (use-menu.ts): the account menu, and "More" on a row.
+   The panel hangs from the button's right edge and never runs wider than the screen. */
+.menu { position: relative; flex: 0 0 auto; }
+.menu-panel {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 2; /* above the rows and bars it opens over */
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: calc(var(--space-1) / 2);
+  min-width: 10rem;
+  max-width: min(20rem, calc(100vw - 2 * var(--space-2)));
+  margin-top: calc(var(--space-1) / 2);
+  padding: var(--space-1);
+  border-radius: var(--md-sys-shape-corner-small);
+  background: var(--md-sys-color-surface-container);
+  color: var(--md-sys-color-on-surface);
+  box-shadow: var(--md-sys-elevation-level2);
+}
+.menu-panel[hidden] { display: none; }
+.menu-words {
+  margin: 0;
+  padding: calc(var(--space-1) / 2) var(--space-1);
+  color: var(--md-sys-color-on-surface-variant);
+  overflow-wrap: anywhere;
+  font: var(--md-sys-typescale-body-medium-weight) var(--md-sys-typescale-body-medium-size) / var(--md-sys-typescale-body-medium-line-height) var(--md-sys-typescale-body-medium-font);
+  letter-spacing: var(--md-sys-typescale-body-medium-tracking);
+}
+.menu-panel .picker-error { margin: 0; padding: 0 var(--space-1); }
+/* A narrow phone: the bar's one row holds the name, the link and two round buttons. */
+@media screen and (max-width: 44rem) {
+  .app-bar { gap: 0; padding-inline: var(--space-1); }
+  .app-bar nav { margin-inline: var(--space-1) 0; }
+  .app-bar nav a { padding-inline: var(--space-1); }
+}
 
 .tagline { color: var(--md-sys-color-on-surface-variant); margin: 0 0 var(--space-3); }
 
@@ -398,6 +466,8 @@ html:not(.dark) .theme-toggle-to-light { display: none; }
 /* The same box on the keepsake page (when the original can't be shown): paper colours. */
 .keepsake .preview-fallback { border-color: var(--keepsake-muted); border-radius: var(--keepsake-radius); }
 .picker-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); margin-top: var(--space-2); }
+
+/* "Sign in as <address>" on the emailed link's page (app/sign-in/confirm.tsx). */
 .picker-account { margin: 0 0 var(--space-2); color: var(--md-sys-color-on-surface-variant); overflow-wrap: anywhere; }
 
 /* On the keepsake page only ("Undo" after a merge): paper colours, not a Material button. */
@@ -722,8 +792,13 @@ h1:focus-visible,
 .library-row-end { flex: 0 0 auto; }
 .page-card-delete { margin-left: var(--space-1); }
 /* "Add photos", above the list. */
-.add-photos { margin: 0 0 var(--space-3); }
-.add-photos-notice { margin: var(--space-1) 0 0; }
+.add-photos { margin: 0 0 var(--space-2); }
+/* Its file input is hidden but takes focus; the ring is drawn on the button beside it. */
+.add-photos input:focus-visible + label {
+  outline: var(--md-sys-state-focus-indicator-thickness) solid var(--md-sys-color-secondary);
+  outline-offset: var(--md-sys-state-focus-indicator-outer-offset);
+}
+.add-photos label { cursor: pointer; }
 
 /* Curating (delete, the join question, "Separate them") is for wider screens: these sit
    in a wrapper that takes no part in the layout there, and .desktop-only hides on a phone. */
