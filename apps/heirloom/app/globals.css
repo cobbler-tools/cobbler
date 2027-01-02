@@ -186,30 +186,43 @@ h3:not(.keepsake *) {
   letter-spacing: var(--md-sys-typescale-title-large-tracking);
 }
 
-/* Top app bar (M3 small): the app's name, the main links, the theme picker.
-   It scrolls away with the page, so it never covers the keepsake's sidebar. */
+/* Top app bar: the app's name, the main links, the theme button. Fixed to the top on
+   every screen, with the capture bar's surface and elevation; the page keeps room under
+   it (below). Its height is M3's small top app bar, plus a phone's top safe area. */
+:root { --app-bar-height: calc(var(--md-comp-top-app-bar-small-container-height) + env(safe-area-inset-top, 0px)); }
 .app-bar {
+  position: fixed;
+  inset: 0 0 auto 0;
+  z-index: 2; /* above the page that scrolls under it */
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-1) var(--space-2);
-  min-height: var(--md-comp-top-app-bar-small-container-height);
-  padding: var(--space-1) var(--space-2);
-  background: var(--md-sys-color-surface);
+  gap: var(--space-1);
+  height: var(--app-bar-height);
+  padding: env(safe-area-inset-top, 0px) var(--space-2) 0;
+  background: var(--md-sys-color-surface-container);
   color: var(--md-sys-color-on-surface);
+  box-shadow: var(--md-sys-elevation-level2);
+}
+@media screen {
+  /* Room for the bar, so nothing starts behind it; and whatever is scrolled to (a link
+     to a place in the page, a control reached by keyboard) stops clear of it. */
+  body { padding-top: var(--app-bar-height); }
+  html { scroll-padding-top: calc(var(--app-bar-height) + var(--space-1)); }
 }
 .app-bar-title {
   color: inherit;
   text-decoration: none;
+  white-space: nowrap;
   font: var(--md-sys-typescale-title-large-weight) var(--md-sys-typescale-title-large-size) / var(--md-sys-typescale-title-large-line-height) var(--md-sys-typescale-title-large-font);
   letter-spacing: var(--md-sys-typescale-title-large-tracking);
 }
-.app-bar nav { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.app-bar nav { display: flex; gap: var(--space-1); min-width: 0; }
 .app-bar nav a {
   padding: var(--space-1) var(--space-2);
   border-radius: var(--md-sys-shape-corner-full);
   color: var(--md-sys-color-primary);
   text-decoration: none;
+  white-space: nowrap;
   font: var(--md-sys-typescale-label-large-weight) var(--md-sys-typescale-label-large-size) / var(--md-sys-typescale-label-large-line-height) var(--md-sys-typescale-label-large-font);
   letter-spacing: var(--md-sys-typescale-label-large-tracking);
 }
@@ -217,31 +230,38 @@ h3:not(.keepsake *) {
   background: color-mix(in srgb, var(--md-sys-color-primary) calc(var(--md-sys-state-hover-state-layer-opacity) * 100%), transparent);
 }
 .app-bar a:focus-visible,
-.theme-picker select:focus-visible {
+.theme-toggle:focus-visible {
   outline: var(--md-sys-state-focus-indicator-thickness) solid var(--md-sys-color-secondary);
   outline-offset: var(--md-sys-state-focus-indicator-outer-offset);
 }
 .app-bar-title:focus-visible { border-radius: var(--md-sys-shape-corner-extra-small); }
 
-/* Theme picker: a small labelled select at the end of the bar */
-.theme-picker {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
+/* Theme button, at the end of the bar: a round icon button, 3rem (M3's 48dp touch
+   target, which has no token). A moon while the theme is light, a sun while it is dark:
+   both are in the page, and the class on <html> shows the one that fits, with its name. */
+.theme-toggle {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
   margin: 0 0 0 auto;
+  padding: 0;
+  border: 0;
+  border-radius: var(--md-sys-shape-corner-full);
+  background: none;
   color: var(--md-sys-color-on-surface-variant);
-  font: var(--md-sys-typescale-label-large-weight) var(--md-sys-typescale-label-large-size) / var(--md-sys-typescale-label-large-line-height) var(--md-sys-typescale-label-large-font);
-  letter-spacing: var(--md-sys-typescale-label-large-tracking);
+  cursor: pointer;
 }
-.theme-picker select {
-  padding: calc(var(--space-1) / 2) var(--space-1);
-  border: 1px solid var(--md-sys-color-outline);
-  border-radius: var(--md-sys-shape-corner-extra-small);
-  background: var(--md-sys-color-surface);
-  color: var(--md-sys-color-on-surface);
-  font: inherit;
-  letter-spacing: inherit;
+.theme-toggle:hover {
+  background: color-mix(in srgb, var(--md-sys-color-on-surface-variant) calc(var(--md-sys-state-hover-state-layer-opacity) * 100%), transparent);
 }
+.theme-toggle:active {
+  background: color-mix(in srgb, var(--md-sys-color-on-surface-variant) calc(var(--md-sys-state-pressed-state-layer-opacity) * 100%), transparent);
+}
+.theme-toggle svg { display: block; width: 1.5rem; height: 1.5rem; }
+.dark .theme-toggle-to-dark,
+html:not(.dark) .theme-toggle-to-light { display: none; }
 
 .tagline { color: var(--md-sys-color-on-surface-variant); margin: 0 0 var(--space-3); }
 
@@ -503,8 +523,8 @@ main:has(.keepsake) { max-width: 84rem; }
 }
 .keepsake-side {
   position: sticky;
-  top: var(--space-2);
-  max-height: calc(100vh - var(--space-3));
+  top: calc(var(--app-bar-height) + var(--space-2)); /* under the fixed top bar */
+  max-height: calc(100vh - var(--app-bar-height) - var(--space-3));
   overflow-y: auto;
   padding: var(--space-2);
   border-radius: var(--md-sys-shape-corner-large);
