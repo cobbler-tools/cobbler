@@ -5,8 +5,11 @@
 // 1. "Add photos": a real <label> + <input type="file" multiple>. Several can be picked at
 //    once; they are taken one after another, in the order picked.
 // 1b. On a phone (by width, in globals.css) that input gives way to the capture bar, fixed
-//    at the bottom: "Take a photo" (the camera, directly) and "Choose photos" (the photo
-//    library). Same queue, same steps; the gentle notice shows in the bar.
+//    at the bottom and drawn like a phone's camera: in the middle the shutter, a solid
+//    circle in a ring ("Take a photo": the camera, directly); on its left a rounded square
+//    with the last photo added ("Choose photos": the photo library). Neither shows words:
+//    their names are for screen readers. Same queue, same steps; the gentle notice shows
+//    above the buttons, and the page keeps room for the bar however tall it is.
 // 1c. On a phone the list is for collecting, not curating: delete, the join question and
 //    "Separate them" are left to wider screens (.desktop-only), and a row opens the read
 //    view (app/recipes/[id]/read). Each title is two links, one shown per side; the ids
@@ -381,6 +384,29 @@ export function Library({ pages, joined, templateId, readingUsedUp }: LibraryPro
     // `run` is the same work loop on every render; only the list and the day's line matter.
   }, [longWaiting, readingUsedUp]);
 
+  // The capture bar covers the bottom of a phone's screen, and grows when it carries a
+  // notice. Its height is handed to the styles (globals.css), which keep that much room
+  // under the list, so no row ends up behind it.
+  const captureBar = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const bar = captureBar.current;
+    if (!bar || typeof ResizeObserver === "undefined") return;
+    const root = document.documentElement;
+    const tell = () => root.style.setProperty("--capture-bar-height", `${bar.offsetHeight}px`);
+    const watcher = new ResizeObserver(tell);
+    watcher.observe(bar);
+    tell();
+    return () => {
+      watcher.disconnect();
+      root.style.removeProperty("--capture-bar-height");
+    };
+  }, []);
+
+  // The bar's small square: the last photo added. One still on its way shows its own
+  // picture; otherwise the newest kept page's; with neither, a picture mark.
+  const lastItemThumb = items.reduce<string | undefined>((last, item) => item.thumbUrl ?? last, undefined);
+  const lastPhoto = lastItemThumb ?? (pages[0] ? `/api/library/pages/${pages[0].pageId}/image?size=thumb` : null);
+
   useLeaveWarning(items.some((item) => item.state === "queued" || item.state === "preparing" || item.state === "uploading"));
 
   // Stop the rest of the photos (the Heirloom is full, or the sign-in has ended).
@@ -588,26 +614,14 @@ export function Library({ pages, joined, templateId, readingUsedUp }: LibraryPro
       {/* Phones: the capture bar, fixed at the bottom in thumb reach (globals.css). Two real
           file inputs, each with its label drawn as the button. Both feed the same queue as
           "Add photos". The bar stays put, so the next photo is one tap away. */}
-      <div className="capture-bar phone-only" role="group" aria-label="Add photos">
+      <div className="capture-bar phone-only" role="group" aria-label="Add photos" ref={captureBar}>
         {shownNotice && (
           <p className="capture-bar-notice" role="status">
             {shownNotice}
           </p>
         )}
         <div className="capture-bar-buttons">
-          {/* `capture` opens the back camera directly; one photo at a time. */}
-          <input
-            id="take-photo"
-            className="visually-hidden"
-            type="file"
-            accept="image/*"
-            capture="environment"
-            onChange={handlePick}
-          />
-          <label htmlFor="take-photo" className="capture-button">
-            Take a photo
-          </label>
-          {/* The photo library: several at once. */}
+          {/* The photo library: several at once. Drawn as the last photo added. */}
           <input
             id="choose-photos"
             className="visually-hidden"
@@ -616,8 +630,31 @@ export function Library({ pages, joined, templateId, readingUsedUp }: LibraryPro
             multiple
             onChange={handlePick}
           />
-          <label htmlFor="choose-photos" className="button button-tonal">
-            Choose photos
+          <label htmlFor="choose-photos" className="capture-last">
+            <span className="visually-hidden">Choose photos</span>
+            {lastPhoto ? (
+              // Decorative: the label's name says what pressing it does.
+              <img src={lastPhoto} alt="" decoding="async" />
+            ) : (
+              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <rect x="3.5" y="5" width="17" height="14" rx="2" fill="none" stroke="currentColor" strokeWidth="1.5" />
+                <circle cx="9" cy="10" r="1.5" fill="currentColor" />
+                <path d="M4.5 17l4.5-4.5 3.5 3.5 2.5-2.5 4.5 4.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+              </svg>
+            )}
+          </label>
+          {/* The shutter. `capture` opens the back camera directly; one photo at a time. */}
+          <input
+            id="take-photo"
+            className="visually-hidden"
+            type="file"
+            accept="image/*"
+            capture="environment"
+            onChange={handlePick}
+          />
+          <label htmlFor="take-photo" className="capture-shutter">
+            <span className="visually-hidden">Take a photo</span>
+            <span className="capture-shutter-inner" aria-hidden="true" />
           </label>
         </div>
       </div>
