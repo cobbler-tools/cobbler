@@ -1,6 +1,8 @@
 // "My recipes": the library. Everything the signed-in visitor has kept, one card per page.
-// 1. Signed out: the email gate. Nothing is read from the library. Signed in: who is
-//    signed in, and "Sign out".
+// 1. Signed out: the email gate. Nothing is read from the library. (Who is signed in, and
+//    "Sign out", are in the top bar's account menu.) The page's heading is not shown: the
+//    top bar already says "My recipes". It stays in the page for screen readers, and to
+//    take focus when the control that had it is gone.
 // 2. Signed in: the visitor's own pages only (the query names the owner), newest first,
 //    handed to the list (library.tsx), which also adds photos and follows their progress.
 // 3. Each card keeps a page's recipes together: a small picture of the original (from the
@@ -18,7 +20,6 @@
 //    pictures, and its parts are not listed on their pages' cards. Every part is still its
 //    own row; only the list shows them as one.
 import type { Metadata } from "next";
-import { findEmail } from "../../lib/email-codes";
 import {
   allMarkers,
   continuityFromText,
@@ -35,7 +36,6 @@ import { getSession } from "../../lib/session";
 import { getTemplate, keptNoun, templates } from "../../lib/templates";
 import { Library, type JoinedDocument, type LibraryPage } from "./library";
 import { SignIn } from "./sign-in";
-import { SignOut } from "./sign-out";
 
 export const metadata: Metadata = { title: "My recipes · Heirloom" };
 
@@ -151,20 +151,13 @@ export default async function Recipes() {
     session && pages?.some((page) => page.status === "waiting")
       ? (await readingLeftToday(session.emailId)) === false
       : false;
-  // Only the visitor's own email goes to the browser.
-  const signedInAs = session ? await findEmail(session.emailId) : null;
 
   return (
     <main>
       {/* Takes focus after a delete, when the button that had it is gone. */}
-      <h1 id="recipes-heading" tabIndex={-1}>
+      <h1 id="recipes-heading" className="visually-hidden" tabIndex={-1}>
         My recipes
       </h1>
-      {session && (
-        <p className="picker-account">
-          {signedInAs ? `Signed in as ${signedInAs}.` : "Signed in."} <SignOut />
-        </p>
-      )}
 
       {!session && (
         <section className="picker">

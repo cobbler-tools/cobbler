@@ -1,6 +1,6 @@
 "use client";
 
-// "Sign out", beside the signed-in address on "My recipes".
+// "Sign out", in the account menu of the top bar (app/account-menu.tsx).
 // 1. POST /api/auth/sign-out, which clears the session cookie.
 // 2. Go to Home, read again on the server: it now shows the way in.
 // 3. If it didn't work, say so beside the button (role="alert").
