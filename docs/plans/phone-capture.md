@@ -286,6 +286,14 @@ photos are still uploading, so D needs just the held tap and the line for that c
 - No icon on the camera button: words only, as everywhere in the app.
 - Reading with no page open at all still waits for Queues (as noted in `library.tsx`).
 
+- From the review of the camera-style capture bar:
+  - The shutter's shrink uses `:active` on a label; iOS Safari may not apply it without
+    a touch listener. To be seen on a phone.
+  - A last-photo picture that can no longer be fetched (its page removed) shows the
+    browser's broken picture, not the picture mark.
+  - The last-photo square dims with opacity when pressed, not the state-layer tint.
+  - The branch is `capture-bar`, recorded in this plan rather than one of its own.
+
 ## Progress
 
 - Plan written and reviewed 2026-12-31. The review found three blockers in the plan, all
@@ -376,3 +384,12 @@ photos are still uploading, so D needs just the held tap and the line for that c
 - Audit fixes committed (c8b28d4).
 - 2027-01-01: phase 3 (background reading) goes before change D; D is narrowed as noted
   under "Change D" above. Next here: D, after phase 3.
+- **Capture bar drawn like a phone's camera (2027-01-02, branch `capture-bar`, at Roger's
+  request, not committed).** The shutter is centred: a solid circle in a ring, no words,
+  named "Take a photo", drawing in a little when pressed. On its left a 3rem rounded
+  square shows the last photo added (one on its way, else the newest kept page, else a
+  picture mark) and opens "Choose photos". The bar tells the styles its height, so a
+  notice in it no longer puts a row behind it. Checked: typecheck, tests, build. Not
+  checked: any phone or browser. "Kept and read" and a duplicate notice by the bar came
+  from a mockup, not the app: Roger said to ignore both, and the duplicate row stays
+  as it is.
