@@ -287,12 +287,13 @@ photos are still uploading, so D needs just the held tap and the line for that c
 - Reading with no page open at all still waits for Queues (as noted in `library.tsx`).
 
 - From the review of the camera-style capture bar:
-  - The shutter's shrink uses `:active` on a label; iOS Safari may not apply it without
+  - The round buttons' pressed look uses `:active` on a label; iOS Safari may not apply it without
     a touch listener. To be seen on a phone.
-  - A last-photo picture that can no longer be fetched (its page removed) shows the
-    browser's broken picture, not the picture mark.
-  - The last-photo square dims with opacity when pressed, not the state-layer tint.
-  - The branch is `capture-bar`, recorded in this plan rather than one of its own.
+  - The branches `capture-bar` and `capture-bar-round` are recorded in this plan rather
+    than in plans of their own.
+  - Until the bar has told its height, the room kept for it is 5.5rem, which is short
+    by the safe-area inset on phones where that is more than 0.5rem.
+  - A browser without `color-mix` shows the pressed shrink but not the tint.
 
 ## Progress
 
@@ -393,3 +394,10 @@ photos are still uploading, so D needs just the held tap and the line for that c
   checked: any phone or browser. "Kept and read" and a duplicate notice by the bar came
   from a mockup, not the app: Roger said to ignore both, and the duplicate row stays
   as it is.
+- **Capture bar changed again at Roger's request (2027-01-02, branch `capture-bar-round`,
+  not committed):** the main
+  button is a big filled circle with a camera mark (it opens the camera; named "Take a
+  photo"); the last-photo square is gone, replaced by a smaller tonal circle with a
+  photo-library mark (named "Choose photos"), centred between the bar's left edge and
+  the camera button. Both draw in a little and tint when pressed. Checked: typecheck,
+  tests, build. Not checked: any phone or browser.

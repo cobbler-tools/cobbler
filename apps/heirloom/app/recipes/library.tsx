@@ -5,11 +5,12 @@
 // 1. "Add photos": a real <label> + <input type="file" multiple>. Several can be picked at
 //    once; they are taken one after another, in the order picked.
 // 1b. On a phone (by width, in globals.css) that input gives way to the capture bar, fixed
-//    at the bottom and drawn like a phone's camera: in the middle the shutter, a solid
-//    circle in a ring ("Take a photo": the camera, directly); on its left a rounded square
-//    with the last photo added ("Choose photos": the photo library). Neither shows words:
-//    their names are for screen readers. Same queue, same steps; the gentle notice shows
-//    above the buttons, and the page keeps room for the bar however tall it is.
+//    at the bottom with two round buttons that show a mark and no words (their names
+//    are for screen readers): in the middle a big filled circle with a camera ("Take a
+//    photo": it opens the camera), and beside it, halfway to the bar's left edge, a
+//    smaller circle with a stack of pictures ("Choose photos": the photo library). Same
+//    queue, same steps; the gentle notice shows above the buttons, and the page keeps
+//    room for the bar however tall it is.
 // 1c. On a phone the list is for collecting, not curating: delete, the join question and
 //    "Separate them" are left to wider screens (.desktop-only), and a row opens the read
 //    view (app/recipes/[id]/read). Each title is two links, one shown per side; the ids
@@ -402,11 +403,6 @@ export function Library({ pages, joined, templateId, readingUsedUp }: LibraryPro
     };
   }, []);
 
-  // The bar's small square: the last photo added. One still on its way shows its own
-  // picture; otherwise the newest kept page's; with neither, a picture mark.
-  const lastItemThumb = items.reduce<string | undefined>((last, item) => item.thumbUrl ?? last, undefined);
-  const lastPhoto = lastItemThumb ?? (pages[0] ? `/api/library/pages/${pages[0].pageId}/image?size=thumb` : null);
-
   useLeaveWarning(items.some((item) => item.state === "queued" || item.state === "preparing" || item.state === "uploading"));
 
   // Stop the rest of the photos (the Heirloom is full, or the sign-in has ended).
@@ -621,7 +617,7 @@ export function Library({ pages, joined, templateId, readingUsedUp }: LibraryPro
           </p>
         )}
         <div className="capture-bar-buttons">
-          {/* The photo library: several at once. Drawn as the last photo added. */}
+          {/* The photo library: several at once. */}
           <input
             id="choose-photos"
             className="visually-hidden"
@@ -630,20 +626,17 @@ export function Library({ pages, joined, templateId, readingUsedUp }: LibraryPro
             multiple
             onChange={handlePick}
           />
-          <label htmlFor="choose-photos" className="capture-last">
+          <label htmlFor="choose-photos" className="capture-round capture-library">
             <span className="visually-hidden">Choose photos</span>
-            {lastPhoto ? (
-              // Decorative: the label's name says what pressing it does.
-              <img src={lastPhoto} alt="" decoding="async" />
-            ) : (
-              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                <rect x="3.5" y="5" width="17" height="14" rx="2" fill="none" stroke="currentColor" strokeWidth="1.5" />
-                <circle cx="9" cy="10" r="1.5" fill="currentColor" />
-                <path d="M4.5 17l4.5-4.5 3.5 3.5 2.5-2.5 4.5 4.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
-              </svg>
-            )}
+            {/* Two pictures, one behind the other. */}
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path d="M4 7.5v10a2 2 0 0 0 2 2h11" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+              <rect x="7" y="4" width="13" height="12" rx="2" fill="none" stroke="currentColor" strokeWidth="1.5" />
+              <circle cx="11" cy="8" r="1.25" fill="currentColor" />
+              <path d="M8 14l3.5-3.5 2.5 2.5 2-2 3.5 3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+            </svg>
           </label>
-          {/* The shutter. `capture` opens the back camera directly; one photo at a time. */}
+          {/* The main button. `capture` opens the back camera directly; one photo at a time. */}
           <input
             id="take-photo"
             className="visually-hidden"
@@ -652,9 +645,18 @@ export function Library({ pages, joined, templateId, readingUsedUp }: LibraryPro
             capture="environment"
             onChange={handlePick}
           />
-          <label htmlFor="take-photo" className="capture-shutter">
+          <label htmlFor="take-photo" className="capture-round capture-camera">
             <span className="visually-hidden">Take a photo</span>
-            <span className="capture-shutter-inner" aria-hidden="true" />
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path
+                d="M4.5 8h3l1.5-2.5h6L16.5 8h3a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5v-8A1.5 1.5 0 0 1 4.5 8z"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinejoin="round"
+              />
+              <circle cx="12" cy="13" r="3.25" fill="none" stroke="currentColor" strokeWidth="1.5" />
+            </svg>
           </label>
         </div>
       </div>
